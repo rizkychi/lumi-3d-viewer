@@ -24,7 +24,7 @@
         inset: 0;
         z-index: 0;
         pointer-events: none;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cpath d='M60 18l10 34 34 10-34 10-10 34-10-34-34-10 34-10z' fill='%23ffffff' fill-opacity='.15'/%3E%3Ccircle cx='178' cy='58' r='17' fill='%23ffffff' fill-opacity='.12'/%3E%3Cpath d='M184 132l7 24 24 7-24 7-7 24-7-24-24-7 24-7z' fill='%23ffffff' fill-opacity='.11'/%3E%3Ccircle cx='62' cy='196' r='12' fill='%23ffffff' fill-opacity='.11'/%3E%3C/svg%3E");
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg transform='translate(30 31) scale(.5)'%3E%3Cpath d='M60 18l10 34 34 10-34 10-10 34-10-34-34-10 34-10z' fill='%23ffffff' fill-opacity='.15'/%3E%3C/g%3E%3Ccircle cx='178' cy='58' r='8.5' fill='%23ffffff' fill-opacity='.12'/%3E%3Cg transform='translate(92 81.5) scale(.5)'%3E%3Cpath d='M184 132l7 24 24 7-24 7-7 24-7-24-24-7 24-7z' fill='%23ffffff' fill-opacity='.11'/%3E%3C/g%3E%3Ccircle cx='62' cy='196' r='6' fill='%23ffffff' fill-opacity='.11'/%3E%3C/svg%3E");
         background-size: 240px 240px;
       }
       #scene { position: fixed; inset: 0; z-index: 1; }
@@ -184,7 +184,7 @@
       #info-main strong { font-size: 15.5px; }
       #info-main .sep { color: #a58bb0; margin: 0 6px; }
       #clips {
-        margin-top: 7px;
+        margin-top: 0; flex-wrap: nowrap;
         display: flex;
         flex-wrap: wrap;
         justify-content: center;
@@ -216,7 +216,7 @@
         border-color: #b45f7d;
         color: #fff8ee;
       }
-      #clips .clip.playpause {
+      #clips .clip.playpause { height: 42px; font-size: 13px;
         background: rgba(255, 255, 255, 0.65);
         border-color: rgba(112, 88, 120, 0.35);
         min-width: 64px;
@@ -488,7 +488,7 @@
           #header-name { margin: 2px 0 0; }
       #header-name strong { color: #45304d; }
       #header-name .sep { margin: 0 6px; opacity: .6; }
-      .clip-select { font: inherit; font-weight: 700; padding: 6px 12px; border-radius: 999px; border: 1.5px solid rgba(112,88,120,.35); background: rgba(255,255,255,.85); color: #45304d; cursor: pointer; }
+      .clip-select { font: inherit; font-size: 14px; font-weight: 700; height: 42px; padding: 0 12px; border-radius: 999px; border: 1.5px solid rgba(112,88,120,.35); background: rgba(255,255,255,.85); color: #45304d; cursor: pointer; }
     </style>
   </head>
   <body>
@@ -532,12 +532,11 @@
           <input id="search" type="search" autocomplete="off" spellcheck="false"
                  placeholder="Search 366 Lumi by name or ID…" aria-label="Search Lumi by name or ID" />
           <span id="picker-count"></span>
+          <div id="clips" role="group" aria-label="Pick an animation"></div>
         </div>
         <div id="results" role="listbox" aria-label="Lumi search results" hidden></div>
       </div>
       <div id="info">
-        <div id="info-main"></div>
-        <div id="clips" role="group" aria-label="Pick an animation"></div>
         <div id="hint"><span class="hint-desktop">Drag to rotate · scroll to zoom · right-drag to pan</span><span class="hint-touch">Drag to rotate · pinch to zoom · two fingers to pan</span></div>
       </div>
       <div id="dock-toggles" role="group" aria-label="Display settings">
@@ -1519,6 +1518,7 @@
         }
 
         var clipButtons = [];
+        var clipGapTimer = null;
         var playPauseBtn = null;
 
         function playClip(i) {
@@ -1531,11 +1531,22 @@
             return;
           }
           currentClip = i;
+          if (clipGapTimer) { clearTimeout(clipGapTimer); clipGapTimer = null; }
           resetPose(current);
           current.mixer.stopAllAction();
           var action = current.mixer.clipAction(current.clips[i]);
           action.reset();
-          action.setLoop(THREE.LoopRepeat, Infinity);
+          action.setLoop(THREE.LoopOnce, 1);
+          action.clampWhenFinished = true;
+          var gapModel = current, gapClip = i;
+          current.mixer.addEventListener('finished', function onFin(e) {
+            if (e.action !== action) return;
+            gapModel.mixer.removeEventListener('finished', onFin);
+            clipGapTimer = setTimeout(function () {
+              clipGapTimer = null;
+              if (current === gapModel && currentClip === gapClip) playClip(gapClip);
+            }, 2000);
+          });
           action.enabled = true;
           action.play();
           current.mixer.update(0);
@@ -1676,7 +1687,6 @@
         }
 
         // --- Info panel + clip picker ---
-        var infoMain = document.getElementById('info-main');
         var clipsEl = document.getElementById('clips');
         function fmt(n) { return n.toLocaleString('en-US'); }
 
@@ -1685,7 +1695,6 @@
           hn.innerHTML = '<strong></strong><span class="sep">·</span>#' + model.id +
             (model.types.length ? '<span class="sep">·</span>' + model.types.join('/') : '');
           hn.querySelector('strong').textContent = model.name;
-          infoMain.innerHTML = '';
           clipsEl.innerHTML = '';
           var label = document.createElement('span');
           label.className = 'clip-label';
@@ -1844,10 +1853,6 @@
         // screen until the new one is ready.
         function selectEntry(entry) {
           var token = ++loadToken;
-          if (started) {
-            document.getElementById('info-note').textContent =
-              'Loading ' + entry.name + '…';
-          }
           var jobs = [fetchModelData(entry.id, 'models')];
           jobs.push(scOn && entry.xc
             ? ensureStarcolorData(entry)
@@ -1869,8 +1874,7 @@
           }).catch(function (err) {
             if (token !== loadToken) return;
             if (!started) { showError(err.message || 'could not load the model'); return; }
-            document.getElementById('info-note').textContent =
-              'Failed to load ' + entry.name + ' — pick another Lumi or reload the page.';
+            showError('could not load ' + entry.name);
           });
         }
 
