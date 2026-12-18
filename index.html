@@ -21,7 +21,9 @@
       body::after {
         content: "";
         position: fixed;
-        inset: 0;
+        inset: -60vmax;
+        transform: rotate(45deg);
+        animation: bg-drift 26s ease-in-out infinite alternate, bg-fade 7s ease-in-out infinite alternate;
         z-index: 0;
         pointer-events: none;
         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg transform='translate(30 31) scale(.5)'%3E%3Cpath d='M60 18l10 34 34 10-34 10-10 34-10-34-34-10 34-10z' fill='%23ffffff' fill-opacity='.15'/%3E%3C/g%3E%3Ccircle cx='178' cy='58' r='8.5' fill='%23ffffff' fill-opacity='.12'/%3E%3Cg transform='translate(92 81.5) scale(.5)'%3E%3Cpath d='M184 132l7 24 24 7-24 7-7 24-7-24-24-7 24-7z' fill='%23ffffff' fill-opacity='.11'/%3E%3C/g%3E%3Ccircle cx='62' cy='196' r='6' fill='%23ffffff' fill-opacity='.11'/%3E%3C/svg%3E");
@@ -493,6 +495,17 @@
       #back-link img { display: block; border-radius: 50%; }
       .desk-toggle { height: 36px; font-weight: 400; }
       @media (max-width: 640px) { .desk-toggle { display: none; } #toggles { display: block; } }
+          @keyframes bg-drift {
+        from { background-position: 0 0; }
+        to { background-position: 240px 480px; }
+      }
+      @keyframes bg-fade {
+        from { opacity: 0.55; }
+        to { opacity: 1; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        body::after { animation: none; }
+      }
     </style>
   </head>
   <body>
@@ -1243,7 +1256,21 @@
 
         function buildModel(model, opts) {
           opts = opts || {};
-          var parts = opts.parts || model.parts;
+          var allParts = opts.parts || model.parts;
+          // Alternate-expression face meshes (Peach/Goma families): the
+          // game shows one at a time; rendering all five leaves duplicate
+          // floating faces. Eye01 is the default expression, except when
+          // its bones are scaled ~0 in the bind pose (Big Bad Goma), where
+          // Eye05 is the live one.
+          var eye01 = allParts.filter(function (p) { return /_Eye01_/.test(p.name || ''); })[0];
+          var eye01Live = eye01 && eye01.bones.some(function (b) {
+            return Math.abs(b.scale[0]) > 0.01;
+          });
+          var keepEye = eye01Live ? /_Eye01_/ : /_Eye05_/;
+          var parts = allParts.filter(function (p) {
+            if (!/_Eye\d+_/.test(p.name || '')) return true;
+            return keepEye.test(p.name || '');
+          });
           var starcolor = !!opts.starcolor;
           var outer = new THREE.Group();
           var orient = new THREE.Group();
@@ -1308,7 +1335,12 @@
           // the bind pose exactly where the old static viewer had it
           // (upright, face toward +Z) while animated poses follow the real
           // bone motion.
-          var part0 = parts[0];
+          // Measure C from the main body part (most bones), not parts[0]:
+          // weapon/eye parts can sit in a different bind space and would
+          // rotate the whole model wrongly (backwards/top-down).
+          var part0 = parts.slice().sort(function (a, b) {
+            return b.bones.length - a.bones.length;
+          })[0];
           var bp0 = decode(part0.bindposes, Float32Array);
           var bind0 = new THREE.Matrix4().set(
             bp0[0], bp0[1], bp0[2], bp0[3],
@@ -1328,6 +1360,21 @@
           var dMat = (yUp ? new THREE.Matrix4()
                           : new THREE.Matrix4().makeRotationX(-Math.PI / 2))
             .multiply(cMat.clone().invert());
+          // Per-Lumi orientation overrides (audit 2026-12-18): Y-up rigs
+          // that tip over, quadruped Sharkitty facing sideways, Batrix
+          // hanging upside down. Angles are [rx, ry, rz] degrees.
+          var ORIENT = {
+            1001001: [90, 0, 0], 1001101: [90, 0, 0], 1001201: [90, 0, 0],
+            1003801: [90, 0, 0], 142401: [0, 0, 180],
+            1003001: [0, -90, 0], 1002602: [0, -90, 0], 1002501: [0, -90, 0],
+            1002401: [0, -90, 0], 1002701: [0, -90, 0]
+          };
+          var ov = ORIENT[model.id];
+          if (ov) {
+            dMat = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(
+              THREE.MathUtils.degToRad(ov[0]), THREE.MathUtils.degToRad(ov[1]),
+              THREE.MathUtils.degToRad(ov[2]), 'YXZ')).multiply(dMat);
+          }
           orient.matrixAutoUpdate = false;
           orient.matrix.copy(dMat);
           orient.matrixWorldNeedsUpdate = true;
@@ -1409,6 +1456,8 @@
             if (isXc) xcMats.push(toonMat);
             var mesh = new THREE.SkinnedMesh(geo, toonMat);
             mesh.name = part.name;
+            // Mustela stump prop: parked underground outside Skill.
+            mesh.userData.parkedProp = /Mustela.*Weapon_02/.test(part.name || '');
             mesh.frustumCulled = false;
             // Explicit identity bindMatrix: bind() without one would
             // recompute bone inverses from rest pose and lose the
@@ -1427,6 +1476,7 @@
             var outline = new THREE.SkinnedMesh(geo, outlineMat);
             outline.frustumCulled = false;
             outline.visible = !wireframe;
+            outline.userData.parkedProp = mesh.userData.parkedProp;
             outline.bind(skeleton, new THREE.Matrix4());
             outlines.push(outline);
             rig.add(outline);
@@ -1565,7 +1615,11 @@
           var box = new THREE.Box3();
           var v = new THREE.Vector3();
           var tv = new THREE.Vector3();
+          var bindSize = new THREE.Vector3();
+          built.box.getSize(bindSize);
+          var maxDim = Math.max(bindSize.x, bindSize.y, bindSize.z, 0.001);
           built.meshes.forEach(function (mesh) {
+            var meshBox = new THREE.Box3();
             var geo = mesh.geometry;
             var pos = geo.attributes.position;
             var si = geo.attributes.skinIndex;
@@ -1583,7 +1637,15 @@
                 tv.copy(v).applyMatrix4(boneMats[si.getComponent(i, k)]);
                 x += tv.x * w; y += tv.y * w; z += tv.z * w; wsum += w;
               }
-              if (wsum > 0) box.expandByPoint(tv.set(x, y, z));
+              if (wsum > 0) meshBox.expandByPoint(tv.set(x, y, z));
+            }
+            // Skip props parked far outside the body (Mustinja's stump
+            // sits 1.1 units underground in Idle) so framing stays on
+            // the Lumi; the prop itself renders off-frame.
+            var mc = new THREE.Vector3();
+            meshBox.getCenter(mc);
+            if (!meshBox.isEmpty() && mc.length() < maxDim * 0.85) {
+              box.union(meshBox);
             }
           });
           return box.isEmpty() ? built.box : box;
@@ -1801,7 +1863,24 @@
           // Starcolor mid-animation does not shift the model).
           var cacheKey = model.id + ':' + currentClip;
           if (!posedBoxCache[cacheKey]) {
-            posedBoxCache[cacheKey] = computePosedBox(current);
+            var clip = model.clips[currentClip];
+            if (clip && clip.name !== 'Idle' && current.clips.length) {
+              // No Idle (Skill/Walk only): frame the union of poses
+              // sampled across the clip so the Lumi never leaves frame.
+              var union = new THREE.Box3();
+              var act = current.mixer.clipAction(current.clips[currentClip]);
+              for (var si = 0; si < 10; si++) {
+                act.time = clip.duration * si / 10;
+                current.mixer.update(0);
+                union.union(computePosedBox(current));
+              }
+              act.time = 0;
+              current.mixer.update(0);
+              posedBoxCache[cacheKey] = union.isEmpty()
+                ? computePosedBox(current) : union;
+            } else {
+              posedBoxCache[cacheKey] = computePosedBox(current);
+            }
           }
           frameModel(current, keepCamera, posedBoxCache[cacheKey]);
           applyStarcolorUniforms();
@@ -2264,6 +2343,14 @@
           lastT = now;
           if (current) {
             current.mixer.update(delta);
+            current.meshes.forEach(function (m, mi) {
+              if (!m.userData.parkedProp) return;
+              var bp = new THREE.Vector3();
+              m.skeleton.bones[0].getWorldPosition(bp);
+              var show = current.clips[currentClip] && current.clips[currentClip].name === 'Skill';
+              m.visible = show;
+              if (current.outlines[mi]) current.outlines[mi].visible = show && !wireframe;
+            });
             if (!reduceMotion && current.xcMats.length) {
               scTime += delta;
               current.xcMats.forEach(function (mat) {
