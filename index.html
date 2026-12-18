@@ -175,8 +175,8 @@
       .result-empty { padding: 10px 12px; font-size: 13px; color: #7a6482; }
 
       #info {
-        margin-top: 11px;
-        padding-top: 10px;
+        margin-top: 7px;
+        padding-top: 6px;
         border-top: 1px solid rgba(112, 88, 120, 0.18);
         text-align: center;
       }
@@ -227,7 +227,7 @@
       }
       #info-note { margin-top: 7px; font-size: 12.5px; color: #7a6482; }
       #hint {
-        margin-top: 4px;
+        margin-top: 0; line-height: 1.2;
         font-size: 12px;
         color: #8d7798;
       }
@@ -489,7 +489,7 @@
       #header-name strong { color: #45304d; }
       #header-name .sep { margin: 0 6px; opacity: .6; }
       .clip-select { font: inherit; font-size: 13.5px; font-weight: 400; height: 36px; padding: 0 12px; border-radius: 999px; border: 1.5px solid rgba(112,88,120,.35); background: rgba(255,255,255,.85); color: #45304d; cursor: pointer; }
-          .back-link { text-decoration: none; display: inline-flex; align-items: center; }
+          .back-link { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; padding: 4px 10px; }
       .desk-toggle { height: 36px; font-weight: 400; }
       @media (max-width: 640px) { .desk-toggle { display: none; } #toggles { display: block; } }
     </style>
@@ -503,7 +503,7 @@
     </header>
 
     <div class="panel" id="toggles">
-      <a class="toggle back-link" href="https://rizkychi.github.io/lumidex/">← Back to LumiDex</a>
+      <a class="toggle back-link" href="https://rizkychi.github.io/lumidex/" title="Back to LumiDex" aria-label="Back to LumiDex"><img src="lumidex-icon.svg" alt="" width="26" height="26" /></a>
     </div>
 
     <section class="panel" id="starcolor" aria-label="Starcolor simulator" hidden>
@@ -626,6 +626,7 @@
         contactShadow.rotation.x = -Math.PI / 2;
         contactShadow.position.y = 0.002;
         contactShadow.renderOrder = -1;
+        contactShadow.visible = false;
         scene.add(contactShadow);
 
         // --- Controls ---
@@ -1550,7 +1551,7 @@
             clipGapTimer = setTimeout(function () {
               clipGapTimer = null;
               if (current === gapModel && currentClip === gapClip) playClip(gapClip);
-            }, 2000);
+            }, 1000);
           });
           action.enabled = true;
           action.play();
