@@ -4,7 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <title>Lumi 3D Viewer</title>
     <style>
       * { box-sizing: border-box; }
@@ -484,6 +485,10 @@
         body.sc-open #header { padding: 9px 14px; }
         body.sc-open #info-note, body.sc-open #hint { display: none; }
       }
+          #header-name { margin: 2px 0 0; }
+      #header-name strong { color: #45304d; }
+      #header-name .sep { margin: 0 6px; opacity: .6; }
+      .clip-select { font: inherit; font-weight: 700; padding: 6px 12px; border-radius: 999px; border: 1.5px solid rgba(112,88,120,.35); background: rgba(255,255,255,.85); color: #45304d; cursor: pointer; }
     </style>
   </head>
   <body>
@@ -491,13 +496,12 @@
 
     <header class="panel" id="header">
       <h1>Lumi 3D Viewer</h1>
-      <p>Original models from the game bundles (res 96) — soft card-style shading with full animation, all 366 Lumi.</p>
+      <p id="header-name"></p>
     </header>
 
     <div class="panel" id="toggles" role="group" aria-label="Display settings">
       <button class="toggle" id="btn-star" aria-pressed="false">Starcolor</button>
       <button class="toggle" id="btn-rotate" aria-pressed="true">Auto-rotate</button>
-      <button class="toggle" id="btn-wire" aria-pressed="false">Wireframe</button>
     </div>
 
     <section class="panel" id="starcolor" aria-label="Starcolor simulator" hidden>
@@ -534,13 +538,11 @@
       <div id="info">
         <div id="info-main"></div>
         <div id="clips" role="group" aria-label="Pick an animation"></div>
-        <div id="info-note">Original bundle animation — Idle plays automatically, pick another clip to try it.</div>
         <div id="hint"><span class="hint-desktop">Drag to rotate · scroll to zoom · right-drag to pan</span><span class="hint-touch">Drag to rotate · pinch to zoom · two fingers to pan</span></div>
       </div>
       <div id="dock-toggles" role="group" aria-label="Display settings">
         <button class="toggle" id="btn-star-m" aria-pressed="false">Starcolor</button>
         <button class="toggle" id="btn-rotate-m" aria-pressed="true">Auto-rotate</button>
-        <button class="toggle" id="btn-wire-m" aria-pressed="false">Wireframe</button>
       </div>
     </div>
 
@@ -1537,10 +1539,7 @@
           action.enabled = true;
           action.play();
           current.mixer.update(0);
-          clipButtons.forEach(function (b, j) {
-            b.classList.toggle('active', j === i);
-            b.setAttribute('aria-pressed', j === i ? 'true' : 'false');
-          });
+          if (window.__clipSelect) window.__clipSelect.value = i;
         }
 
         var headerEl = document.getElementById('header');
@@ -1682,30 +1681,37 @@
         function fmt(n) { return n.toLocaleString('en-US'); }
 
         function showInfo(model, built) {
-          infoMain.innerHTML =
-            '<strong></strong><span class="sep">·</span>' +
-            '#' + model.id + '<span class="sep">·</span>' +
-            (model.types.length ? model.types.join('/') + '<span class="sep">·</span>' : '') +
-            fmt(built.triangles) + ' triangles<span class="sep">·</span>' +
-            new Set(built.parts.map(function (p) { return p.name.replace(/#\d+$/, ''); })).size +
-            (new Set(built.parts.map(function (p) { return p.name.replace(/#\d+$/, ''); })).size === 1
-              ? ' mesh' : ' meshes') + '<span class="sep">·</span>' +
-            built.boneCount + ' bones';
-          infoMain.querySelector('strong').textContent = model.name;
-          document.getElementById('info-note').textContent = model.clips.length
-            ? 'Original bundle animation — Idle plays automatically, pick another clip to try it.'
-            : 'This bundle carries no animation clips, so the Lumi is shown in a static pose.';
-
+          var hn = document.getElementById('header-name');
+          hn.innerHTML = '<strong></strong><span class="sep">·</span>#' + model.id +
+            (model.types.length ? '<span class="sep">·</span>' + model.types.join('/') : '');
+          hn.querySelector('strong').textContent = model.name;
+          infoMain.innerHTML = '';
           clipsEl.innerHTML = '';
           var label = document.createElement('span');
           label.className = 'clip-label';
-          label.textContent = model.clips.length
-            ? 'Animation:' : 'Animation: none in the bundle — static pose';
+          label.textContent = 'Animation:';
           clipsEl.appendChild(label);
-
+          if (!model.clips.length) {
+            var none = document.createElement('span');
+            none.className = 'clip-label';
+            none.textContent = 'none in the bundle — static pose';
+            clipsEl.appendChild(none);
+            clipButtons = [];
+            return;
+          }
+          var sel = document.createElement('select');
+          sel.className = 'clip-select';
+          sel.setAttribute('aria-label', 'Pick an animation');
+          model.clips.forEach(function (clip, i) {
+            var o = document.createElement('option');
+            o.value = i;
+            o.textContent = clip.name;
+            sel.appendChild(o);
+          });
+          sel.addEventListener('change', function () { playClip(Number(sel.value)); });
+          clipsEl.appendChild(sel);
           playPauseBtn = document.createElement('button');
           playPauseBtn.className = 'clip playpause';
-          playPauseBtn.disabled = !model.clips.length;
           playPauseBtn.textContent = playing ? 'Pause' : 'Play';
           playPauseBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
           playPauseBtn.setAttribute('aria-label', 'Play or pause the animation');
@@ -1716,17 +1722,8 @@
             playPauseBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
           });
           clipsEl.appendChild(playPauseBtn);
-
-          clipButtons = model.clips.map(function (clip, i) {
-            var b = document.createElement('button');
-            b.className = 'clip';
-            b.textContent = clip.name;
-            b.title = clip.name + ' · ' + clip.duration.toFixed(2) + 's';
-            b.setAttribute('aria-pressed', 'false');
-            b.addEventListener('click', function () { playClip(i); });
-            clipsEl.appendChild(b);
-            return b;
-          });
+          clipButtons = [];
+          window.__clipSelect = sel;
         }
 
         // --- Model picker: search all 366 Lumi by name or ID ---
@@ -2226,13 +2223,6 @@
 
         bindToggle(['btn-rotate', 'btn-rotate-m'], controls.autoRotate, function (on) {
           controls.autoRotate = on;
-        });
-        bindToggle(['btn-wire', 'btn-wire-m'], false, function (on) {
-          wireframe = on;
-          if (current) {
-            current.mainMats.forEach(function (m) { m.wireframe = on; });
-            current.outlines.forEach(function (o) { o.visible = !on; });
-          }
         });
 
         // --- Resize / loop ---
