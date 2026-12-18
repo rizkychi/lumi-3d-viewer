@@ -1,48 +1,44 @@
 # Lumi 3D Viewer
 
-Static 3D viewer for all 366 Lumi (res 96 data; Lumi data identical in res 97/98),
-with the Starcolor simulator. Separate repo from LumiDex — the "View 3D" button
-on LumiDex detail pages deep-links here. English UI, consistent with LumiDex.
+Interactive 3D viewer for all 366 Lumi from Lumi Master (res 96 bundles):
+original models with skeleton animation, soft card-style shading, and a
+Starcolor simulator with the real Prism Mirror pools.
 
-## Deploy to GitHub Pages
-1. Push the contents of this folder to branch `main` of the viewer repo
-   (`shots/` is verification screenshots only — safe to delete before pushing).
-2. Settings → Pages → Source: Deploy from a branch → `main` / (root).
-3. Live at `https://<user>.github.io/<repo>/`.
+## Use
 
-No build step. three.js is vendored in `vendor/` (no CDN).
+- Search any Lumi by name or ID in the picker at the bottom.
+- Drag to rotate, scroll/pinch to zoom, right-drag/two fingers to pan.
+- Pick an animation clip, pause/play, toggle auto-rotate or wireframe.
+- **Starcolor** opens the simulator: random rolls use the in-game Prism
+  Mirror weights (Dec 18 – Jan 15 the Christmas pool applies, color 1019
+  at 1%), or pick any of the 22 colors × 16 patterns manually.
 
-## Deep link per Lumi
-`https://<user>.github.io/<repo>/#/lumi/<id>` — e.g. Boxmole: `#/lumi/104401`.
-IDs match the LumiDex dataset. Optional `?sc=<colorId>:<XCxx>` opens with a
-Starcolor applied, e.g. `?sc=1010:XC04#/lumi/131501`.
+Deep links open a Lumi directly, optionally with a Starcolor selection:
 
-## Contents
-- `index.html` — viewer (search picker, orbit/zoom/pan, animation clips +
-  pause/play, auto-rotate, Starcolor panel, English UI).
-- `index.json` — 366 Lumi (id, name, types, `xc` = Starcolor availability).
-- `models/<id>.json.gz` — per-model data, lazy-loaded on selection
-  (per-submesh geometry with own material/texture, bones/bindposes/skin, clips).
-- `models_xc/<id>.json.gz` — Starcolor (XC) variant mesh, lazy-loaded only
-  when Starcolor is first used for that Lumi (327 files).
-- `starcolor_data.js` — colors, heart sets, pattern textures, Prism Mirror pools.
-- `vendor/three.module.js` + `three.core.js`.
+```
+#/lumi/100101                  Capy
+#/lumi/131501?sc=1019:XC04     Ennefox, Christmas color, triangle pattern
+```
 
-## Starcolor
-Random rolls use the real Prism Mirror pool weights (group 7; the Christmas
-pool group 10 adds color 1019 at 1% during Dec 18–Jan 15 and is auto-checked
-in that window). Manual picker: 22 colors (1021 unreleased) × 16 patterns.
-Only the XC submeshes are recolored; the rest keeps its texture. 39 Lumi have
-no XC mesh in the game data (mostly collabs, plus Lupilfer) — the simulator
-is disabled with a note for those.
+## Data notes
 
-## Size
-~165 MB total (models ~74 MB / 366 files, models_xc ~89 MB / 327 files).
-The first page load fetches only the index, three.js, Starcolor data and
-one model; XC data loads on demand.
+- `index.json` lists all 366 Lumi (id, name, types, Starcolor flag).
+- `models/<id>.json.gz` is fetched lazily per Lumi; nothing heavy loads
+  up front.
+- 327 Lumi have a Starcolor (XC) variant in `models_xc/<id>.json.gz`.
+  The other 39 have no Starcolor part in the game data, so the simulator
+  is disabled for them.
+- 97 Lumi ship without animation clips in their bundle and are shown in
+  a static pose.
 
-## Notes
-- 97 Lumi have no animation clips in their bundle (preload/collab) → static
-  pose with a note. 8 Lumi have clips but no Idle → first clip is used.
-- The toon/Starcolor shader is calibrated against in-game reference videos
-  but remains an approximation, not an exact match.
+## Deploy
+
+Static site, no build step. Push this folder to a repo and enable
+GitHub Pages (Deploy from a branch → `main` / root).
+
+To run locally, serve the folder over HTTP (model files are fetched, so
+`file://` will not work):
+
+```
+python3 -m http.server 8000
+```

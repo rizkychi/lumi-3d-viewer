@@ -1,688 +1,2326 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lumi 3D Viewer</title>
-<style>
-  *{box-sizing:border-box}
-  html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#2e2a4a}
-  body{display:flex;flex-direction:column;background:linear-gradient(180deg,#cdeedd 0%,#b7e3e8 34%,#b9d4f2 58%,#cdbcf0 82%,#d9b8ec 100%)}
-  header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;background:rgba(255,255,255,.55);backdrop-filter:blur(6px);border-bottom:1px solid rgba(90,80,140,.18)}
-  header h1{font-size:18px;margin:0 8px 0 0}
-  .picker{position:relative;flex:1 1 260px;max-width:420px}
-  .picker input{width:100%;padding:9px 12px;border-radius:10px;border:1.5px solid rgba(90,80,140,.35);font-size:15px;background:#fff}
-  .results{position:absolute;top:calc(100% + 4px);left:0;right:0;max-height:320px;overflow:auto;background:#fff;border:1.5px solid rgba(90,80,140,.3);border-radius:12px;box-shadow:0 12px 32px rgba(60,50,110,.25);z-index:20;display:none}
-  .results.open{display:block}
-  .results button{display:flex;justify-content:space-between;width:100%;padding:9px 12px;border:0;background:none;font-size:14px;cursor:pointer;text-align:left}
-  .results button:hover{background:#eef3ff}
-  .results .id{color:#8a84ad;font-size:12px}
-  .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  select,button.ctl{padding:8px 12px;border-radius:10px;border:1.5px solid rgba(90,80,140,.35);background:#fff;font-size:14px;cursor:pointer}
-  button.ctl[aria-pressed="true"]{background:#6c5ce7;color:#fff;border-color:#6c5ce7}
-  select:disabled,button.ctl:disabled{opacity:.45;cursor:default}
-  #stage{flex:1;position:relative;min-height:0}
-  #stage canvas{position:absolute;inset:0;touch-action:none;cursor:grab}
-  #stage canvas:active{cursor:grabbing}
-  #shadow{position:absolute;left:50%;bottom:7%;width:min(340px,60vw);height:46px;transform:translateX(-50%);background:radial-gradient(ellipse at center,rgba(90,70,140,.35),rgba(90,70,140,0) 70%);border-radius:50%;pointer-events:none}
-  #status{position:absolute;left:50%;top:18px;transform:translateX(-50%);background:rgba(255,255,255,.85);padding:8px 16px;border-radius:999px;font-size:14px;display:none;z-index:5}
-  #caption{position:absolute;left:16px;bottom:14px;background:rgba(255,255,255,.75);padding:8px 14px;border-radius:12px;font-size:14px;z-index:5}
-  #caption b{font-size:16px}
-  #hint{position:absolute;right:16px;bottom:14px;font-size:12px;color:rgba(46,42,74,.65);z-index:5}
-  #scpanel{position:absolute;right:14px;top:14px;width:248px;max-height:calc(100% - 28px);overflow:auto;
-    background:rgba(255,255,255,.82);backdrop-filter:blur(6px);border:1.5px solid rgba(90,80,140,.25);
-    border-radius:14px;padding:12px 14px;z-index:6;font-size:13px}
-  #scpanel h2{font-size:15px;margin:0 0 8px}
-  #scpanel .row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
-  #scpanel button{padding:7px 10px;border-radius:9px;border:1.5px solid rgba(90,80,140,.35);background:#fff;font-size:13px;cursor:pointer}
-  #scpanel button.primary{background:#6c5ce7;color:#fff;border-color:#6c5ce7;font-weight:700}
-  #scpanel button:disabled{opacity:.45;cursor:default}
-  #scinfo{line-height:1.45;margin:6px 0}
-  #scnote{color:#7a7396;line-height:1.4}
-  .swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;margin:6px 0}
-  .swatches button{height:26px;padding:0;border-radius:7px;border:2px solid rgba(90,80,140,.25)}
-  .swatches button.sel{border-color:#2e2a4a;box-shadow:0 0 0 2px #fff inset}
-  #scpanel select{width:100%;padding:7px;border-radius:9px;border:1.5px solid rgba(90,80,140,.35);font-size:13px;background:#fff}
-  #schistory{margin:6px 0 0;padding-left:16px;color:#5a5480;line-height:1.5}
-  #scpanel label.chk{display:flex;gap:6px;align-items:center;margin:6px 0;cursor:pointer}
-  @media(max-width:640px){#hint{display:none}header h1{width:100%}
-    #scpanel{left:10px;right:10px;top:auto;bottom:52px;width:auto;max-height:44%}}
-</style>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
-</head>
-<body>
-<header>
-  <h1>Lumi 3D Viewer</h1>
-  <div class="picker">
-    <input id="search" type="text" placeholder="Search Lumi (name or ID)…" autocomplete="off">
-    <div class="results" id="results"></div>
-  </div>
-  <div class="controls">
-    <select id="clip" title="Animation" disabled></select>
-    <button class="ctl" id="play" aria-pressed="true" disabled>Pause</button>
-    <button class="ctl" id="rotate" aria-pressed="false">Auto-rotate</button>
-    <button class="ctl" id="reset">Reset camera</button>
-  </div>
-</header>
-<div id="stage">
-  <div id="shadow"></div>
-  <div id="status"></div>
-  <div id="caption"></div>
-  <div id="hint">Drag to rotate · scroll/pinch to zoom · right-drag to pan</div>
-  <aside id="scpanel">
-    <h2>Starcolor</h2>
-    <div id="scnote"></div>
-    <div class="row">
-      <button id="scroll" class="primary">Random roll (Prism Mirror)</button>
-      <button id="scoff" disabled>Remove</button>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="data:," />
+    <title>Lumi 3D Viewer</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: linear-gradient(180deg, #bfe8c9 0%, #a9dcc9 24%, #9fcbe8 54%, #b7b3e8 79%, #c9aede 100%);
+        color: #45304d;
+        font-family: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+      body::after {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cpath d='M60 18l10 34 34 10-34 10-10 34-10-34-34-10 34-10z' fill='%23ffffff' fill-opacity='.15'/%3E%3Ccircle cx='178' cy='58' r='17' fill='%23ffffff' fill-opacity='.12'/%3E%3Cpath d='M184 132l7 24 24 7-24 7-7 24-7-24-24-7 24-7z' fill='%23ffffff' fill-opacity='.11'/%3E%3Ccircle cx='62' cy='196' r='12' fill='%23ffffff' fill-opacity='.11'/%3E%3C/svg%3E");
+        background-size: 240px 240px;
+      }
+      #scene { position: fixed; inset: 0; z-index: 1; }
+      #scene canvas { display: block; touch-action: none; }
+
+      .panel {
+        position: fixed;
+        z-index: 10;
+        background: rgba(255, 252, 247, 0.84);
+        border: 1px solid rgba(112, 88, 120, 0.20);
+        border-radius: 16px;
+        box-shadow: 0 10px 30px rgba(83, 70, 120, 0.16);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+      }
+
+      #header {
+        top: max(14px, env(safe-area-inset-top, 0px));
+        left: 14px;
+        max-width: min(430px, calc(100vw - 28px));
+        padding: 14px 18px 13px;
+        pointer-events: none;
+      }
+      #header h1 {
+        margin: 0;
+        font-size: clamp(22px, 4vw, 30px);
+        line-height: 1.1;
+        letter-spacing: -0.01em;
+        font-weight: 750;
+      }
+      #header p {
+        margin: 5px 0 0;
+        font-size: 13.5px;
+        line-height: 1.45;
+        color: #6f5a72;
+      }
+
+      #toggles {
+        top: max(14px, env(safe-area-inset-top, 0px));
+        right: 14px;
+        display: flex;
+        gap: 8px;
+        padding: 8px;
+      }
+      .toggle {
+        appearance: none;
+        border: 1px solid rgba(112, 88, 120, 0.30);
+        background: rgba(255, 255, 255, 0.55);
+        color: #5b4663;
+        border-radius: 999px;
+        padding: 0 16px;
+        min-height: 40px;
+        font: inherit;
+        font-size: 13.5px;
+        font-weight: 650;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease;
+      }
+      .toggle:hover { border-color: rgba(112, 88, 120, 0.55); }
+      .toggle[aria-pressed="true"] {
+        background: #b45f7d;
+        border-color: #b45f7d;
+        color: #fff8ee;
+      }
+      .toggle:focus-visible, .clip:focus-visible {
+        outline: 3px solid rgba(180, 95, 125, 0.45);
+        outline-offset: 2px;
+      }
+
+      #dock {
+        left: 50%;
+        transform: translateX(-50%);
+        bottom: calc(14px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        width: min(980px, calc(100vw - 28px));
+        padding: 12px 14px 11px;
+      }
+      #picker { position: relative; max-width: 600px; margin: 0 auto; }
+      #picker-row { display: flex; align-items: center; gap: 10px; }
+      #search {
+        flex: 1;
+        min-width: 0;
+        appearance: none;
+        font: inherit;
+        font-size: 15px;
+        font-weight: 600;
+        color: #45304d;
+        background: rgba(255, 255, 255, 0.65);
+        border: 1px solid rgba(112, 88, 120, 0.32);
+        border-radius: 999px;
+        padding: 0 18px;
+        min-height: 42px;
+        outline: none;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      }
+      #search::placeholder { color: #8d7798; font-weight: 500; }
+      #search:focus {
+        border-color: #b45f7d;
+        box-shadow: 0 0 0 3px rgba(180, 95, 125, 0.25);
+      }
+      #picker-count {
+        font-size: 12.5px;
+        font-weight: 650;
+        color: #8d7798;
+        white-space: nowrap;
+      }
+      #results {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: calc(100% + 10px);
+        max-height: min(48dvh, 400px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        background: rgba(255, 252, 247, 0.97);
+        border: 1px solid rgba(112, 88, 120, 0.22);
+        border-radius: 14px;
+        box-shadow: 0 14px 36px rgba(83, 70, 120, 0.22);
+        padding: 6px;
+        z-index: 20;
+        scrollbar-width: thin;
+      }
+      #results[hidden] { display: none; }
+      .result {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12px;
+        width: 100%;
+        appearance: none;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        color: #4a3650;
+        background: none;
+        border: none;
+        border-radius: 9px;
+        padding: 9px 12px;
+        cursor: pointer;
+        text-align: left;
+      }
+      .result:hover, .result.active { background: rgba(199, 174, 222, 0.35); }
+      .result .r-meta {
+        font-size: 12px;
+        font-weight: 600;
+        color: #8d7798;
+        white-space: nowrap;
+      }
+      .result-empty { padding: 10px 12px; font-size: 13px; color: #7a6482; }
+
+      #info {
+        margin-top: 11px;
+        padding-top: 10px;
+        border-top: 1px solid rgba(112, 88, 120, 0.18);
+        text-align: center;
+      }
+      #info-main { font-size: 14px; line-height: 1.5; }
+      #info-main strong { font-size: 15.5px; }
+      #info-main .sep { color: #a58bb0; margin: 0 6px; }
+      #clips {
+        margin-top: 7px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 5px;
+      }
+      #clips .clip-label {
+        font-size: 12px;
+        color: #6f5a72;
+        margin-right: 2px;
+      }
+      #clips .clip {
+        appearance: none;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        color: #624a6b;
+        background: rgba(199, 174, 222, 0.32);
+        border: 1px solid rgba(112, 88, 120, 0.16);
+        border-radius: 999px;
+        padding: 5px 12px;
+        min-height: 30px;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease;
+      }
+      #clips .clip:hover { border-color: rgba(112, 88, 120, 0.5); }
+      #clips .clip.active {
+        background: #b45f7d;
+        border-color: #b45f7d;
+        color: #fff8ee;
+      }
+      #clips .clip.playpause {
+        background: rgba(255, 255, 255, 0.65);
+        border-color: rgba(112, 88, 120, 0.35);
+        min-width: 64px;
+      }
+      #clips .clip:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      #info-note { margin-top: 7px; font-size: 12.5px; color: #7a6482; }
+      #hint {
+        margin-top: 4px;
+        font-size: 12px;
+        color: #8d7798;
+      }
+
+      #loading, #error {
+        position: fixed;
+        inset: 0;
+        z-index: 30;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        text-align: center;
+        background: linear-gradient(180deg, #bfe8c9 0%, #9fcbe8 54%, #c9aede 100%);
+        font-size: 15px;
+        color: #6f5a72;
+      }
+      #error { display: none; color: #9c3d2e; }
+      #loading .spin {
+        width: 34px; height: 34px;
+        margin: 0 auto 14px;
+        border-radius: 50%;
+        border: 3px solid rgba(180, 95, 125, 0.25);
+        border-top-color: #b45f7d;
+        animation: spin 0.9s linear infinite;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) {
+        #loading .spin { animation: none; }
+      }
+
+      @media (max-width: 640px) {
+        #header { padding: 11px 14px 10px; max-width: calc(100vw - 28px); }
+        #header p { font-size: 12.5px; }
+        #toggles { display: none; /* replaced by in-dock row on phones */ }
+        #dock { padding: 9px 9px 8px; }
+        #search { min-height: 40px; font-size: 16px; padding: 0 15px; }
+        #picker-count { font-size: 11.5px; }
+        .toggle { min-height: 37px; padding: 0 14px; font-size: 13px; }
+        #info { margin-top: 8px; padding-top: 8px; }
+        #info-main { font-size: 13px; }
+        #clips { margin-top: 5px; gap: 4px; }
+        #clips .clip { font-size: 11.5px; padding: 4px 10px; min-height: 28px; }
+        #clips .clip-label { font-size: 11px; }
+        #info-note { margin-top: 5px; font-size: 11.5px; }
+        #dock-toggles {
+          display: flex !important;
+          justify-content: center;
+          gap: 8px;
+          margin-top: 8px;
+        }
+        .hint-desktop { display: none; }
+        #hint { font-size: 11.5px; }
+      }
+      #dock-toggles { display: none; }
+      .hint-touch { display: none; }
+      @media (max-width: 640px) { .hint-touch { display: inline; } }
+
+      /* --- Starcolor simulator panel --- */
+      #starcolor {
+        top: calc(max(14px, env(safe-area-inset-top, 0px)) + 70px);
+        right: 14px;
+        width: 312px;
+        max-height: calc(100dvh - 320px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 14px 15px 13px;
+        scrollbar-width: thin;
+      }
+      #starcolor[hidden] { display: none; }
+      .sc-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .sc-head h2 { margin: 0; font-size: 17px; font-weight: 750; }
+      #sc-off {
+        appearance: none;
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 650;
+        color: #5b4663;
+        background: rgba(255, 255, 255, 0.6);
+        border: 1px solid rgba(112, 88, 120, 0.32);
+        border-radius: 999px;
+        padding: 0 13px;
+        min-height: 32px;
+        cursor: pointer;
+      }
+      #sc-off:hover { border-color: rgba(112, 88, 120, 0.6); }
+      #sc-note {
+        margin: 10px 0 2px;
+        font-size: 13px;
+        line-height: 1.5;
+        color: #6f5a72;
+      }
+      #sc-loading { margin: 12px 0 4px; font-size: 13px; color: #6f5a72; }
+      #sc-roll {
+        appearance: none;
+        width: 100%;
+        margin-top: 12px;
+        min-height: 46px;
+        font: inherit;
+        font-size: 15px;
+        font-weight: 700;
+        color: #fff8ee;
+        background: linear-gradient(120deg, #b45f7d, #8a5fa8);
+        border: none;
+        border-radius: 12px;
+        cursor: pointer;
+        transition: filter 0.15s ease;
+      }
+      #sc-roll:hover { filter: brightness(1.07); }
+      #sc-roll:active { filter: brightness(0.96); }
+      #sc-result {
+        margin-top: 10px;
+        font-size: 13.5px;
+        line-height: 1.55;
+        min-height: 21px;
+      }
+      #sc-result .sc-sub { display: block; font-size: 12.5px; color: #7a6482; }
+      #sc-history {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-top: 8px;
+      }
+      #sc-history:empty { display: none; }
+      .sc-dot {
+        appearance: none;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        border: 1px solid rgba(112, 88, 120, 0.35);
+        padding: 0;
+        cursor: pointer;
+      }
+      .sc-label {
+        margin: 15px 0 8px;
+        font-size: 12.5px;
+        font-weight: 700;
+        color: #5b4663;
+      }
+      #sc-swatches {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 6px;
+      }
+      .sc-swatch {
+        appearance: none;
+        font: inherit;
+        background: rgba(255, 255, 255, 0.5);
+        border: 1px solid rgba(112, 88, 120, 0.22);
+        border-radius: 10px;
+        padding: 4px 2px 5px;
+        cursor: pointer;
+        text-align: center;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      }
+      .sc-swatch:hover { border-color: rgba(112, 88, 120, 0.55); }
+      .sc-swatch.active {
+        border-color: #b45f7d;
+        box-shadow: 0 0 0 2px rgba(180, 95, 125, 0.55);
+      }
+      .sc-swatch .grad {
+        display: block;
+        height: 30px;
+        border-radius: 7px;
+        border: 1px solid rgba(112, 88, 120, 0.18);
+      }
+      .sc-swatch .sid {
+        display: block;
+        margin-top: 4px;
+        font-size: 11.5px;
+        font-weight: 700;
+        color: #4a3650;
+        line-height: 1.15;
+      }
+      .sc-swatch .stag {
+        display: block;
+        font-size: 9px;
+        font-weight: 600;
+        color: #8d7798;
+        line-height: 1.2;
+        min-height: 11px;
+      }
+      #sc-patterns { display: flex; flex-wrap: wrap; gap: 5px; }
+      .sc-pattern {
+        appearance: none;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        color: #624a6b;
+        background: rgba(199, 174, 222, 0.32);
+        border: 1px solid rgba(112, 88, 120, 0.16);
+        border-radius: 999px;
+        padding: 5px 11px;
+        min-height: 30px;
+        cursor: pointer;
+      }
+      .sc-pattern:hover { border-color: rgba(112, 88, 120, 0.5); }
+      .sc-pattern.active {
+        background: #b45f7d;
+        border-color: #b45f7d;
+        color: #fff8ee;
+      }
+      #sc-cost {
+        margin: 13px 0 0;
+        font-size: 12px;
+        line-height: 1.5;
+        color: #8d7798;
+      }
+      #sc-off:focus-visible, #sc-roll:focus-visible, .sc-swatch:focus-visible,
+      .sc-pattern:focus-visible, .sc-dot:focus-visible {
+        outline: 3px solid rgba(180, 95, 125, 0.45);
+        outline-offset: 2px;
+      }
+      #sc-expand { display: none; }
+      @media (max-width: 640px) {
+        #starcolor {
+          left: 14px;
+          right: 14px;
+          width: auto;
+          top: auto;
+          max-height: 58dvh;
+          padding: 12px 13px 11px;
+        }
+        /* Phones: compact sheet (roll + result) so the model stays
+           visible; manual pickers expand on demand. */
+        #starcolor:not(.sc-expanded) #sc-manual { display: none; }
+        #sc-expand {
+          display: block;
+          width: 100%;
+          margin-top: 11px;
+          min-height: 40px;
+          appearance: none;
+          font: inherit;
+          font-size: 13.5px;
+          font-weight: 650;
+          color: #5b4663;
+          background: rgba(255, 255, 255, 0.6);
+          border: 1px solid rgba(112, 88, 120, 0.32);
+          border-radius: 10px;
+          cursor: pointer;
+        }
+        #sc-swatches { grid-template-columns: repeat(6, 1fr); }
+        .sc-swatch .grad { height: 26px; }
+        #sc-roll { min-height: 42px; margin-top: 10px; }
+        #sc-result { font-size: 13px; margin-top: 8px; }
+        #sc-expand { min-height: 37px; margin-top: 9px; }
+        /* While the simulator is open on phones, slim the header and dock
+           so the model keeps a visible stage between them and the sheet. */
+        body.sc-open #header p { display: none; }
+        body.sc-open #header { padding: 9px 14px; }
+        body.sc-open #info-note, body.sc-open #hint { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="scene" aria-label="3D canvas with the Lumi model"></div>
+
+    <header class="panel" id="header">
+      <h1>Lumi 3D Viewer</h1>
+      <p>Original models from the game bundles (res 96) — soft card-style shading with full animation, all 366 Lumi.</p>
+    </header>
+
+    <div class="panel" id="toggles" role="group" aria-label="Display settings">
+      <button class="toggle" id="btn-star" aria-pressed="false">Starcolor</button>
+      <button class="toggle" id="btn-rotate" aria-pressed="true">Auto-rotate</button>
+      <button class="toggle" id="btn-wire" aria-pressed="false">Wireframe</button>
     </div>
-    <label class="chk"><input type="checkbox" id="scxmas"> Christmas pool (Dec 18–Jan 15, color 1019 at 1%)</label>
-    <div id="scinfo">No Starcolor yet. Random rolls use the real Prism Mirror pool, or pick manually below.</div>
-    <div>Manual — color:</div>
-    <div class="swatches" id="scswatches"></div>
-    <div>Manual — pattern:</div>
-    <select id="scpattern"></select>
-    <ol id="schistory"></ol>
-  </aside>
-</div>
-<script src="starcolor_data.js"></script>
-<script type="module">
-import * as THREE from 'three'
-const stage=document.getElementById('stage')
-const statusEl=document.getElementById('status')
-const captionEl=document.getElementById('caption')
-const searchEl=document.getElementById('search')
-const resultsEl=document.getElementById('results')
-const clipEl=document.getElementById('clip')
-const playBtn=document.getElementById('play')
-const rotateBtn=document.getElementById('rotate')
-const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true})
-renderer.outputColorSpace=THREE.SRGBColorSpace
-stage.appendChild(renderer.domElement)
-const scene=new THREE.Scene()
-const camera=new THREE.PerspectiveCamera(32,1,0.01,200)
-{
-  const cv=document.createElement('canvas');cv.width=cv.height=512
-  const cx=cv.getContext('2d');let seed=42
-  const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648}
-  cx.fillStyle='rgba(255,255,255,0.20)'
-  for(let i=0;i<60;i++){cx.beginPath();cx.arc(rnd()*512,rnd()*512,3+rnd()*8,0,7);cx.fill()}
-  cx.fillStyle='rgba(255,255,255,0.15)'
-  for(let i=0;i<34;i++){const x=rnd()*512,y=rnd()*512,s=8+rnd()*16
-    cx.beginPath();cx.moveTo(x,y-s);cx.quadraticCurveTo(x,y,x+s,y);cx.quadraticCurveTo(x,y,x,y+s)
-    cx.quadraticCurveTo(x,y,x-s,y);cx.quadraticCurveTo(x,y,x,y-s);cx.fill()}
-  const tex=new THREE.CanvasTexture(cv)
-  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.repeat.set(2,2)
-  const bg=new THREE.Mesh(new THREE.PlaneGeometry(60,60),
-    new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false}))
-  bg.position.z=-14;scene.add(bg)
-}
-function resize(){
-  const w=stage.clientWidth,h=stage.clientHeight
-  renderer.setSize(w,h);renderer.setPixelRatio(Math.min(devicePixelRatio,2))
-  camera.aspect=w/h;camera.updateProjectionMatrix()
-}
-addEventListener('resize',resize);resize()
-const orbit={theta:0,phi:1.35,dist:6,tx:0,ty:0,auto:false,minDist:0.5,maxDist:60}
-function applyCamera(){
-  const sp=Math.sin(orbit.phi),cp=Math.cos(orbit.phi)
-  camera.position.set(orbit.tx+orbit.dist*sp*Math.sin(orbit.theta),
-    orbit.ty+orbit.dist*cp,orbit.dist*sp*Math.cos(orbit.theta))
-  camera.lookAt(orbit.tx,orbit.ty,0)
-}
-{
-  const el=renderer.domElement;let drag=null;const pointers=new Map();let pinch=0
-  el.addEventListener('pointerdown',e=>{el.setPointerCapture(e.pointerId)
-    pointers.set(e.pointerId,[e.clientX,e.clientY]);drag={x:e.clientX,y:e.clientY,btn:e.button}
-    if(pointers.size===2){const p=[...pointers.values()];pinch=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1])}})
-  el.addEventListener('pointermove',e=>{
-    if(!pointers.has(e.pointerId))return
-    pointers.set(e.pointerId,[e.clientX,e.clientY])
-    if(pointers.size===2){const p=[...pointers.values()]
-      const d=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1])
-      if(pinch>0)orbit.dist=THREE.MathUtils.clamp(orbit.dist*pinch/d,orbit.minDist,orbit.maxDist)
-      pinch=d;return}
-    if(!drag)return
-    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY
-    if(drag.btn===2||e.shiftKey){const s=orbit.dist*0.0016;orbit.tx-=dx*s;orbit.ty+=dy*s}
-    else{orbit.theta-=dx*0.008;orbit.phi=THREE.MathUtils.clamp(orbit.phi-dy*0.008,0.15,Math.PI-0.15)}})
-  const up=e=>{pointers.delete(e.pointerId);if(pointers.size===0)drag=null}
-  el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up)
-  el.addEventListener('wheel',e=>{e.preventDefault()
-    orbit.dist=THREE.MathUtils.clamp(orbit.dist*(e.deltaY>0?1.1:0.9),orbit.minDist,orbit.maxDist)},{passive:false})
-  el.addEventListener('contextmenu',e=>e.preventDefault())
-}
-document.getElementById('reset').onclick=()=>frameModel()
-rotateBtn.onclick=()=>{orbit.auto=!orbit.auto;rotateBtn.setAttribute('aria-pressed',String(orbit.auto))}
-function b64bytes(s){const bin=atob(s);const u=new Uint8Array(bin.length)
-  for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u}
-function b64f(s){return new Float32Array(b64bytes(s).buffer)}
-function b64i(s){return new Uint32Array(b64bytes(s).buffer)}
-async function fetchModel(id,dir='models'){
-  const res=await fetch(`${dir}/${id}.json.gz`)
-  if(!res.ok)throw new Error('HTTP '+res.status)
-  const stream=res.body.pipeThrough(new DecompressionStream('gzip'))
-  return await new Response(stream).json()
-}
-const _m=new THREE.Matrix4(),_q=new THREE.Quaternion(),_v=new THREE.Vector3(),_s=new THREE.Vector3()
-function sampleTrack(keys,t,dim,out){
-  if(!keys||!keys.length)return false
-  if(t<=keys[0][0]){for(let i=0;i<dim;i++)out[i]=keys[0][i+1];return true}
-  const last=keys[keys.length-1]
-  if(t>=last[0]){for(let i=0;i<dim;i++)out[i]=last[i+1];return true}
-  let lo=0,hi=keys.length-1
-  while(hi-lo>1){const mid=(lo+hi)>>1;if(keys[mid][0]<=t)lo=mid;else hi=mid}
-  const a=keys[lo],b=keys[hi],f=(t-a[0])/Math.max(b[0]-a[0],1e-6)
-  if(dim===4){_q.set(a[1],a[2],a[3],a[4])
-    _q.slerp(new THREE.Quaternion(b[1],b[2],b[3],b[4]),f)
-    out[0]=_q.x;out[1]=_q.y;out[2]=_q.z;out[3]=_q.w}
-  else for(let i=0;i<dim;i++)out[i]=a[i+1]+(b[i+1]-a[i+1])*f
-  return true
-}
-class Part{
-  constructor(data,texs){
-    this.data=data
-    this.bindPos=b64f(data.pos);this.bindNor=b64f(data.nor)
-    const uv=b64f(data.uv),col=b64f(data.col),idx=b64i(data.idx)
-    for(let i=0;i<idx.length;i+=3){const t=idx[i+1];idx[i+1]=idx[i+2];idx[i+2]=t}
-    this.pos=new Float32Array(this.bindPos.length)
-    this.nor=new Float32Array(this.bindNor.length)
-    const geo=new THREE.BufferGeometry()
-    geo.setAttribute('position',new THREE.BufferAttribute(this.pos,3))
-    geo.setAttribute('normal',new THREE.BufferAttribute(this.nor,3))
-    geo.setAttribute('uv',new THREE.BufferAttribute(uv,2))
-    geo.setAttribute('aBind',new THREE.BufferAttribute(new Float32Array(this.bindPos),3))
-    geo.setAttribute('aBindN',new THREE.BufferAttribute(new Float32Array(this.bindNor),3))
-    if(col.length===this.bindPos.length)geo.setAttribute('color',new THREE.BufferAttribute(col,3))
-    geo.setIndex(new THREE.BufferAttribute(idx,1))
-    this.geo=geo
-    this.bones=data.bones||[]
-    this.bindposes=data.bindposes?b64f(data.bindposes):new Float32Array(0)
-    this.skinIndex=data.skinIndex?b64bytes(data.skinIndex):new Uint8Array(0)
-    this.skinWeight=data.skinWeight?b64f(data.skinWeight):new Float32Array(0)
-    this.boneWorld=this.bones.map(()=>new THREE.Matrix4())
-    this.order=this.bones.map((b,i)=>i).sort((a,b)=>{
-      const depth=i=>{let d=0;while(this.bones[i]&&this.bones[i].parent>=0){i=this.bones[i].parent;d++}return d}
-      return depth(a)-depth(b)})
-    this.skinMats=this.bones.map(()=>new THREE.Matrix4())
-    this.tex=texs[data.tex]||null
-  }
-  pose(clip,t){
-    const bones=this.bones
-    if(!bones.length){this.copyBind();return}
-    const pos=[0,0,0],rot=[0,0,0,1],scl=[1,1,1]
-    for(const i of this.order){
-      const b=bones[i]
-      pos[0]=b.pos[0];pos[1]=b.pos[1];pos[2]=b.pos[2]
-      rot[0]=b.rot[0];rot[1]=b.rot[1];rot[2]=b.rot[2];rot[3]=b.rot[3]
-      scl[0]=b.scale[0];scl[1]=b.scale[1];scl[2]=b.scale[2]
-      if(clip){const tr=clip.tracks[b.path]
-        if(tr){sampleTrack(tr.pos,t,3,pos);sampleTrack(tr.rot,t,4,rot);sampleTrack(tr.scale,t,3,scl)}}
-      _q.set(rot[0],rot[1],rot[2],rot[3]).normalize()
-      _m.compose(_v.set(pos[0],pos[1],pos[2]),_q,_s.set(scl[0],scl[1],scl[2]))
-      if(b.parent>=0)this.boneWorld[i].multiplyMatrices(this.boneWorld[b.parent],_m)
-      else this.boneWorld[i].copy(_m)
-      const bp=this.bindposes
-      if(bp.length>=(i+1)*16){
-        _m.set(bp[i*16],bp[i*16+1],bp[i*16+2],bp[i*16+3],bp[i*16+4],bp[i*16+5],bp[i*16+6],bp[i*16+7],
-               bp[i*16+8],bp[i*16+9],bp[i*16+10],bp[i*16+11],bp[i*16+12],bp[i*16+13],bp[i*16+14],bp[i*16+15])
-        this.skinMats[i].multiplyMatrices(this.boneWorld[i],_m)
-      }else this.skinMats[i].copy(this.boneWorld[i])
-    }
-    const bp=this.bindPos,bn=this.bindNor,si=this.skinIndex,sw=this.skinWeight,n=bp.length/3
-    for(let vi=0;vi<n;vi++){
-      const x=bp[vi*3],y=bp[vi*3+1],z=bp[vi*3+2]
-      const nx=bn[vi*3]||0,ny=bn[vi*3+1]||0,nz=bn[vi*3+2]||0
-      let ox=0,oy=0,oz=0,onx=0,ony=0,onz=0,wsum=0
-      for(let k=0;k<4;k++){
-        const w=sw[vi*4+k]||0;if(w===0)continue
-        const e=this.skinMats[si[vi*4+k]||0].elements
-        ox+=w*(e[0]*x+e[4]*y+e[8]*z+e[12]);oy+=w*(e[1]*x+e[5]*y+e[9]*z+e[13]);oz+=w*(e[2]*x+e[6]*y+e[10]*z+e[14])
-        onx+=w*(e[0]*nx+e[4]*ny+e[8]*nz);ony+=w*(e[1]*nx+e[5]*ny+e[9]*nz);onz+=w*(e[2]*nx+e[6]*ny+e[10]*nz)
-        wsum+=w
-      }
-      if(wsum===0){ox=x;oy=y;oz=z;onx=nx;ony=ny;onz=nz}
-      this.pos[vi*3]=ox;this.pos[vi*3+1]=oy;this.pos[vi*3+2]=-oz
-      const il=1/Math.max(Math.hypot(onx,ony,onz),1e-9)
-      this.nor[vi*3]=onx*il;this.nor[vi*3+1]=ony*il;this.nor[vi*3+2]=-onz*il
-    }
-    this.geo.attributes.position.needsUpdate=true
-    this.geo.attributes.normal.needsUpdate=true
-  }
-  copyBind(){
-    for(let i=0;i<this.bindPos.length;i+=3){
-      this.pos[i]=this.bindPos[i];this.pos[i+1]=this.bindPos[i+1];this.pos[i+2]=-this.bindPos[i+2]
-      this.nor[i]=this.bindNor[i]||0;this.nor[i+1]=this.bindNor[i+1]||0;this.nor[i+2]=-(this.bindNor[i+2]||0)
-    }
-    this.geo.attributes.position.needsUpdate=true
-    this.geo.attributes.normal.needsUpdate=true
-  }
-}
-function makeMaterial(part){
-  const m=part.data.material||{}
-  let alphaCut=0.35
-  if(part.tex&&part.tex.image){
-    const cv=document.createElement('canvas');cv.width=cv.height=64
-    const cx=cv.getContext('2d');cx.drawImage(part.tex.image,0,0,64,64)
-    const px=cx.getImageData(0,0,64,64).data;let low=0
-    for(let i=3;i<px.length;i+=4)if(px[i]<90)low++
-    if(low/(64*64)>0.5)alphaCut=-1
-  }
-  return new THREE.ShaderMaterial({
-    uniforms:{map:{value:part.tex},alphaCut:{value:alphaCut},
-      baseColor:{value:new THREE.Color(...(m.baseColor||[1,1,1]))},
-      fresnelColor:{value:new THREE.Color(...(m.fresnelColor||[1,1,1]))}},
-    vertexShader:`varying vec2 vUv;varying vec3 vN;varying vec3 vWp;
-      void main(){vUv=uv;vec4 wp=modelMatrix*vec4(position,1.0);vWp=wp.xyz;
-      vN=normalize(mat3(modelMatrix)*normal);
-      gl_Position=projectionMatrix*viewMatrix*wp;}`,
-    fragmentShader:`uniform sampler2D map;uniform float alphaCut;
-      uniform vec3 baseColor;uniform vec3 fresnelColor;
-      varying vec2 vUv;varying vec3 vN;varying vec3 vWp;
-      void main(){
-        vec4 tex=texture2D(map,vUv);
-        if(tex.a<alphaCut)discard;
-        vec3 N=normalize(vN);if(!gl_FrontFacing)N=-N;
-        vec3 L=normalize(vec3(0.45,0.75,0.65));
-        float wrap=clamp((dot(N,L)+0.65)/1.65,0.0,1.0);
-        float steps=mix(0.58,1.04,smoothstep(0.10,0.95,wrap));
-        vec3 shadowTint=vec3(0.82,0.78,0.98);
-        vec3 col=tex.rgb*baseColor*mix(shadowTint,vec3(1.0),wrap)*steps*1.12;
-        vec3 V=normalize(cameraPosition-vWp);
-        float rim=pow(1.0-max(dot(N,V),0.0),3.0);
-        col+=fresnelColor*rim*0.10;
-        gl_FragColor=vec4(col,1.0);
-      }`,
-    side:THREE.DoubleSide})
-}
-function makeOutline(part,maxDim){
-  const m=part.data.material||{},ow=m.outlineWidth||0
-  if(ow<=0)return null
-  const mat=new THREE.ShaderMaterial({
-    uniforms:{c:{value:new THREE.Color(...(m.outlineColor||[0.2,0.15,0.15]))},
-      w:{value:maxDim*0.0026*Math.min(ow,4)/2.2}},
-    vertexShader:`uniform float w;void main(){vec3 p=position+normal*w;
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}`,
-    fragmentShader:`uniform vec3 c;void main(){gl_FragColor=vec4(c,1.0);}`,
-    side:THREE.BackSide})
-  return new THREE.Mesh(part.geo,mat)
-}
-/* ===== Starcolor (kalibrasi terakhir: pola kecil renggang ~1/8 sel,
-   tint heart lembut, aliran pola+awan jelas terlihat, sparkle hidup) ===== */
-const SC=window.STARCOLOR||{colors:{},heart:{},patterns:{},vfx:{},groups:{},rules:[]}
-const PATTERN_NAMES={'Mat_Char_XC00':'XC00 · Heart','Mat_Char_XC01':'XC01 · Dots & slash',
- 'Mat_Char_XC02':'XC02 · Square','Mat_Char_XC03':'XC03 · Ring','Mat_Char_XC04':'XC04 · Triangle',
- 'Mat_Char_XC05':'XC05 · Star','Mat_Char_XC06':'XC06','Mat_Char_XC07':'XC07 · Burst',
- 'Mat_Char_XC08':'XC08 · Star outline','Mat_Char_XC09':'XC09 · Spiral','Mat_Char_XC10':'XC10 · Blob',
- 'Mat_Char_CH_XC01':'Christmas · Snowflake','Mat_Char_Halloween_XC01':'Halloween · Ghost',
- 'Mat_Char_S1_XC01':'Season 1 · Splash','Mat_Char_S2_XC01':'Season 2 · Moon',
- 'Mat_Char_S3_XC01':'Season 3 · Flower'}
-const scUniforms={
-  uTime:{value:0},
-  uColorA:{value:new THREE.Color(1,0.7,0.8)},
-  uColorB:{value:new THREE.Color(0.8,0.78,1)},
-  uHeart0:{value:new THREE.Color(1,1,1)},
-  uHeart1:{value:new THREE.Color(1,1,1)},
-  uPattern:{value:null},
-  uBindMin:{value:new THREE.Vector3(0,0,0)},
-  uBindSize:{value:new THREE.Vector3(1,1,1)},
-}
-const patternTexCache={}
-async function patternTexture(name){
-  if(patternTexCache[name])return patternTexCache[name]
-  const tex=await texLoader.loadAsync(SC.patterns[name])
-  tex.wrapS=tex.wrapT=THREE.RepeatWrapping
-  tex.colorSpace=THREE.NoColorSpace
-  patternTexCache[name]=tex
-  return tex
-}
-function makeStarcolorMaterial(){
-  return new THREE.ShaderMaterial({
-    uniforms:scUniforms,
-    vertexShader:`attribute vec3 aBind;attribute vec3 aBindN;
-      varying vec3 vBind;varying vec3 vBindN;varying vec3 vN;varying vec3 vWp;
-      void main(){vBind=aBind;vBindN=aBindN;
-      vec4 wp=modelMatrix*vec4(position,1.0);vWp=wp.xyz;
-      vN=normalize(mat3(modelMatrix)*normal);
-      gl_Position=projectionMatrix*viewMatrix*wp;}`,
-    fragmentShader:`uniform float uTime;uniform vec3 uColorA;uniform vec3 uColorB;
-      uniform vec3 uHeart0;uniform vec3 uHeart1;uniform sampler2D uPattern;
-      uniform vec3 uBindMin;uniform vec3 uBindSize;
-      varying vec3 vBind;varying vec3 vBindN;varying vec3 vN;varying vec3 vWp;
-      float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-      float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
-        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
-                   mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
-      vec2 projUV(vec3 p,vec3 n){
-        vec3 an=abs(n);
-        if(an.x>=an.y&&an.x>=an.z)return p.zy;
-        if(an.y>=an.z)return p.xz;
-        return p.xy;
-      }
-      void main(){
-        vec3 p01=(vBind-uBindMin)/uBindSize;
-        vec3 bn=normalize(vBindN);
-        /* gradasi mengalir seperti awan: ColorB di atas -> ColorA di bawah */
-        vec2 cuv=projUV(p01,bn)*2.2;
-        float cloud=noise(cuv+vec2(uTime*0.045,uTime*0.028))*0.65
-                   +noise(cuv*2.3-vec2(uTime*0.06,uTime*0.02))*0.35;
-        float wave=sin(uTime*1.7+p01.y*5.0)*0.045;
-        float g=clamp(p01.y+(cloud-0.5)*0.27+wave,0.0,1.0);
-        vec3 col=mix(uColorA,uColorB,g);
-        /* pola bentuk (channel G): tile 15, hanya ~12% sel tampil, mengalir */
-        vec2 drift=vec2(uTime*0.055,uTime*0.038);
-        vec2 puv=projUV(p01,bn)*15.0+drift;
-        vec2 cell=floor(puv);
-        float keep=step(hash(cell+7.31),0.12);
-        vec4 pat=texture2D(uPattern,fract(puv));
-        vec3 heart=mix(uHeart0,uHeart1,g*0.35);
-        col=mix(col,heart,pat.g*keep*0.68);
-        /* sparkle bintang (channel R): tile 38, gate ketat, berkelip hidup */
-        vec2 suv=projUV(p01,bn)*38.0+vec2(uTime*0.09,-uTime*0.06);
-        vec2 scell=floor(suv);
-        float skeep=step(hash(scell+3.17),0.16);
-        vec4 sp=texture2D(uPattern,fract(suv));
-        float flick=0.55+0.45*sin(uTime*3.6+hash(scell)*6.2831);
-        col+=vec3(1.0)*sp.r*skeep*flick*0.30;
-        /* pencahayaan toon lembut + tint lavender, warna gelap dipekatkan */
-        vec3 N=normalize(vN);if(!gl_FrontFacing)N=-N;
-        vec3 L=normalize(vec3(0.45,0.75,0.65));
-        float wrap=clamp((dot(N,L)+0.65)/1.65,0.0,1.0);
-        float steps=mix(0.66,1.05,smoothstep(0.10,0.95,wrap));
-        float lum=dot(col,vec3(0.299,0.587,0.114));
-        col=mix(vec3(lum),col,1.0+0.35*(1.0-clamp(lum,0.0,1.0)));
-        col*=mix(vec3(0.88,0.85,1.0),vec3(1.0),wrap)*steps;
-        vec3 V=normalize(cameraPosition-vWp);
-        float rim=pow(1.0-max(dot(N,V),0.0),3.0);
-        col+=vec3(1.0)*rim*0.08;
-        gl_FragColor=vec4(col,1.0);
-      }`,
-    side:THREE.DoubleSide})
-}
-function makeScOutline(part,maxDim,outline){
-  const m=part.data.material||{},ow=m.outlineWidth||2.2
-  const mat=new THREE.ShaderMaterial({
-    uniforms:{c:{value:new THREE.Color(...outline)},
-      w:{value:maxDim*0.0026*Math.min(Math.max(ow,1),4)/2.2}},
-    vertexShader:`uniform float w;void main(){vec3 p=position+normal*w;
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}`,
-    fragmentShader:`uniform vec3 c;void main(){gl_FragColor=vec4(c,1.0);}`,
-    side:THREE.BackSide})
-  return new THREE.Mesh(part.geo,mat)
-}
-let group=null,parts=[],clips=[],currentClip=null,playing=true,clipTime=0
-let modelBox=new THREE.Box3(),currentId=null
-const texLoader=new THREE.TextureLoader()
-function frameModel(){
-  if(!parts.length)return
-  const size=new THREE.Vector3(),center=new THREE.Vector3()
-  modelBox.getSize(size);modelBox.getCenter(center)
-  const maxDim=Math.max(size.x,size.y,size.z)||1
-  orbit.theta=0;orbit.phi=1.35;orbit.tx=0;orbit.ty=0
-  orbit.minDist=maxDim*0.4;orbit.maxDist=maxDim*14
-  const corners=[]
-  for(const x of [modelBox.min.x,modelBox.max.x])
-   for(const y of [modelBox.min.y,modelBox.max.y])
-    for(const z of [modelBox.min.z,modelBox.max.z])
-      corners.push(new THREE.Vector3(x,y,z).sub(center))
-  let lo=maxDim*0.5,hi=maxDim*14
-  for(let it=0;it<42;it++){
-    orbit.dist=(lo+hi)/2;applyCamera();camera.updateMatrixWorld(true)
-    let ok=true
-    for(const c of corners){const p=c.clone().project(camera)
-      if(Math.abs(p.x)>0.78||Math.abs(p.y)>0.82||p.z>1||p.z<-1){ok=false;break}}
-    if(ok)hi=orbit.dist;else lo=orbit.dist
-  }
-  orbit.dist=hi
-  group.position.set(center.x,-center.y,center.z) // group rotY=PI flips x/z
-}
-/* ===== Starcolor state + simulator ===== */
-let normalParts=null,xcParts=null,xcTexs=null,scActive=false,scSelection=null
-let rollCount=0,rollCost=0,scHistory=[],currentMeta=null
-const scNote=document.getElementById('scnote'),scInfo=document.getElementById('scinfo')
-const scRollBtn=document.getElementById('scroll'),scOffBtn=document.getElementById('scoff')
-const scXmas=document.getElementById('scxmas'),scHistEl=document.getElementById('schistory')
-const scPatternEl=document.getElementById('scpattern'),scSwEl=document.getElementById('scswatches')
-{
-  const now=new Date(),md=(now.getMonth()+1)*100+now.getDate()
-  scXmas.checked=(md>=1218||md<=115)
-  for(const name of Object.keys(SC.patterns).sort()){
-    const o=document.createElement('option');o.value=name
-    o.textContent=PATTERN_NAMES[name]||name;scPatternEl.appendChild(o)
-  }
-  scPatternEl.value='Mat_Char_XC00'
-  for(const [id,c] of Object.entries(SC.colors)){
-    const b=document.createElement('button')
-    const css=v=>'rgb('+v.map(x=>Math.round(Math.min(x,1)*255)).join(',')+')'
-    b.style.background=`linear-gradient(180deg,${css(c.b)},${css(c.a)})`
-    b.title=id+(c.tag?' · '+c.tag:'')+(id==='1021'?' · unreleased':'')
-    b.dataset.color=id
-    b.onclick=()=>applyManual(id,scPatternEl.value)
-    scSwEl.appendChild(b)
-  }
-}
-function tagLabel(tag){
-  return {'':'Normal','Rare':'Rare','Season_S1':'Season 1','Season_S2':'Season 2',
-    'Season_S3':'Season 3','Halloween':'Halloween','Christmas':'Christmas',
-    'unreleased':'Unreleased'}[tag]||tag
-}
-function buildMeshes(partList,maxDim){
-  for(const p of partList){
-    if(scActive&&p.data.xc){
-      group.add(new THREE.Mesh(p.geo,makeStarcolorMaterial()))
-      group.add(makeScOutline(p,maxDim,scSelection.outline))
-    }else{
-      group.add(new THREE.Mesh(p.geo,makeMaterial(p)))
-      const om=makeOutline(p,maxDim);if(om)group.add(om)
-    }
-  }
-}
-function swapParts(){
-  if(!group)return
-  while(group.children.length){
-    const o=group.children.pop()
-    if(o.material)o.material.dispose()
-  }
-  parts=(scActive&&xcParts)?xcParts:normalParts
-  const size=new THREE.Vector3();modelBox.getSize(size)
-  const maxDim=Math.max(size.x,size.y,size.z)||1
-  for(const p of parts)p.pose(currentClip,clipTime)
-  buildMeshes(parts,maxDim)
-}
-async function ensureXc(){
-  if(xcParts)return true
-  if(!currentMeta||!currentMeta.xc)return false
-  scNote.textContent='Loading Starcolor data…'
-  const data=await fetchModel(currentId,'models_xc')
-  xcTexs=[]
-  for(const t of data.texs||[]){
-    const tex=await texLoader.loadAsync(t)
-    tex.flipY=true;tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4
-    xcTexs.push(tex)
-  }
-  xcParts=data.parts.map(p=>new Part(p,xcTexs))
-  /* bind bbox untuk triplanar + gradasi */
-  const mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9]
-  for(const p of xcParts)for(let i=0;i<p.bindPos.length;i+=3)
-    for(let a=0;a<3;a++){const v=p.bindPos[i+a]
-      if(v<mn[a])mn[a]=v;if(v>mx[a])mx[a]=v}
-  scUniforms.uBindMin.value.set(mn[0],mn[1],mn[2])
-  scUniforms.uBindSize.value.set(Math.max(mx[0]-mn[0],1e-6),
-    Math.max(mx[1]-mn[1],1e-6),Math.max(mx[2]-mn[2],1e-6))
-  scNote.textContent=''
-  return true
-}
-async function setStarcolor(sel,infoHtml){
-  if(!(await ensureXc()))return false
-  scSelection=sel;scActive=true
-  const c=SC.colors[sel.colorId]
-  scUniforms.uColorA.value.set(...c.a)
-  scUniforms.uColorB.value.set(...c.b)
-  const heart=SC.heart[sel.heartId]||[[1,1,1],[1,1,1],[1,1,1],[1,1,1]]
-  scUniforms.uHeart0.value.set(...heart[0])
-  scUniforms.uHeart1.value.set(...heart[1])
-  scUniforms.uPattern.value=await patternTexture(sel.pattern)
-  sel.outline=c.outline
-  swapParts()
-  scInfo.innerHTML=infoHtml
-  scOffBtn.disabled=false
-  for(const b of scSwEl.children)b.classList.toggle('sel',b.dataset.color===sel.colorId)
-  scPatternEl.value=sel.pattern
-  return true
-}
-function weightedPick(pool){
-  let total=0;for(const w of Object.values(pool))total+=w
-  let r=Math.random()*total
-  for(const [k,w] of Object.entries(pool)){r-=w;if(r<0)return[k,w/total]}
-  const last=Object.keys(pool).pop();return[last,pool[last]/total]
-}
-async function rollStarcolor(){
-  const groupId=scXmas.checked?'10':'7'
-  const g=SC.groups[groupId]
-  const [colorId,cp]=weightedPick(g.color_pool)
-  const [vfxId,mp]=weightedPick(g.material_pool)
-  const vfx=SC.vfx[vfxId]
-  rollCount++;rollCost+=rollCount===1?10:1
-  const c=SC.colors[colorId]
-  const chance=(cp*mp*100)
-  const ok=await setStarcolor(
-    {colorId,pattern:vfx.texture,heartId:vfx.heart},
-    `<b>Color ${colorId}</b> (${tagLabel(c.tag)}) · <b>${PATTERN_NAMES[vfx.texture]||vfx.texture}</b>`+
-    `<br>Material ${vfxId} · combination chance ${chance.toFixed(3)}%`+
-    `<br>Pool ${scXmas.checked?'Christmas (group 10)':'Prism Mirror (group 7)'} · roll #${rollCount}`+
-    `<br>Total cost: ${rollCost} Prism Mirror (unlock 10, reroll 1)`)
-  if(ok){
-    scHistory.unshift(`#${rollCount} color ${colorId} · ${PATTERN_NAMES[vfx.texture]||vfx.texture} · ${chance.toFixed(3)}%`)
-    scHistEl.innerHTML=scHistory.slice(0,8).map(h=>'<li>'+h+'</li>').join('')
-  }
-}
-async function applyManual(colorId,pattern){
-  let heartId='1001'
-  for(const v of Object.values(SC.vfx))if(v.texture===pattern){heartId=v.heart;break}
-  if(scSelection&&scSelection.pattern===pattern)heartId=scSelection.heartId
-  const c=SC.colors[colorId]
-  await setStarcolor({colorId,pattern,heartId},
-    `<b>Color ${colorId}</b> (${tagLabel(c.tag)}) · <b>${PATTERN_NAMES[pattern]||pattern}</b> · manual pick`)
-}
-scRollBtn.onclick=()=>rollStarcolor().catch(e=>{scNote.textContent='Failed: '+e.message})
-scOffBtn.onclick=()=>{scActive=false;scSelection=null;swapParts()
-  scInfo.textContent='Starcolor removed.';scOffBtn.disabled=true
-  for(const b of scSwEl.children)b.classList.remove('sel')}
-scPatternEl.onchange=()=>{if(scSelection)applyManual(scSelection.colorId,scPatternEl.value)}
-function refreshScPanel(){
-  const has=!!(currentMeta&&currentMeta.xc)
-  scRollBtn.disabled=!has;scPatternEl.disabled=!has;scXmas.disabled=!has
-  for(const b of scSwEl.children)b.disabled=!has
-  scNote.textContent=has?'':'This Lumi has no Starcolor (XC) mesh in the game data, so the simulator is disabled for it.'
-  if(has&&!scActive)scInfo.textContent='No Starcolor yet. Random rolls use the real Prism Mirror pool, or pick manually below.'
-}
-async function loadModel(id,meta){
-  statusEl.textContent='Loading '+meta.name+'…';statusEl.style.display='block'
-  try{
-    const data=await fetchModel(id)
-    const texs=[]
-    for(const t of data.texs||[]){
-      const tex=await texLoader.loadAsync(t)
-      tex.flipY=true;tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4
-      texs.push(tex)
-    }
-    if(group){scene.remove(group)
-      group.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()})}
-    group=new THREE.Group();scene.add(group)
-    normalParts=data.parts.map(p=>new Part(p,texs))
-    parts=normalParts;xcParts=null;xcTexs=null
-    scActive=false;scSelection=null;rollCount=0;rollCost=0;scHistory=[]
-    scHistEl.innerHTML='';scOffBtn.disabled=true
-    currentMeta=meta
-    clips=data.clips||[]
-    currentClip=clips.find(c=>c.name==='Idle')||clips[0]||null
-    clipTime=0;playing=true
-    for(const p of parts)p.pose(currentClip,0)
-    const xs=[],ys=[],zs=[]
-    for(const p of parts)for(let i=0;i<p.pos.length;i+=3){xs.push(p.pos[i]);ys.push(p.pos[i+1]);zs.push(p.pos[i+2])}
-    const pct=(arr,q)=>{arr.sort((a,b)=>a-b);return arr[Math.floor(q*(arr.length-1))]}
-    modelBox=new THREE.Box3(
-      new THREE.Vector3(pct(xs,0.004),pct(ys,0.004),pct(zs,0.004)),
-      new THREE.Vector3(pct(xs,0.996),pct(ys,0.996),pct(zs,0.996)))
-    const size=new THREE.Vector3();modelBox.getSize(size)
-    const maxDim=Math.max(size.x,size.y,size.z)||1
-    buildMeshes(parts,maxDim)
-    group.rotation.y=Math.PI
-    frameModel()
-    clipEl.innerHTML=''
-    if(clips.length){
-      for(const c of clips){const opt=document.createElement('option')
-        opt.value=c.name;opt.textContent='Animation: '+c.name;clipEl.appendChild(opt)}
-      clipEl.value=currentClip.name;clipEl.disabled=false
-      playBtn.disabled=false;playBtn.textContent='Pause';playBtn.setAttribute('aria-pressed','true')
-    }else{
-      const opt=document.createElement('option');opt.textContent='No animation (static pose)'
-      clipEl.appendChild(opt);clipEl.disabled=true;playBtn.disabled=true;playBtn.textContent='Pause'
-    }
-    currentId=id
-    captionEl.innerHTML='<b>'+meta.name+'</b> · ID '+id+
-      (meta.types&&meta.types.length?' · '+meta.types.join(' / '):'')
-    document.title=meta.name+' — Lumi 3D Viewer'
-    statusEl.style.display='none'
-    refreshScPanel()
-    window.__ready=id
-    const scParam=new URLSearchParams(location.search).get('sc')
-    if(scParam&&meta.xc){
-      const [cid,pat]=scParam.split(':')
-      const pattern=Object.keys(SC.patterns).find(k=>k.endsWith('_'+pat)||k===pat)||'Mat_Char_XC00'
-      if(SC.colors[cid])await applyManual(cid,pattern)
-    }
-  }catch(err){
-    statusEl.textContent='Failed to load model: '+err.message
-    console.error(err)
-  }
-}
-clipEl.onchange=()=>{currentClip=clips.find(c=>c.name===clipEl.value)||null
-  clipTime=0;playing=true;playBtn.textContent='Pause';playBtn.setAttribute('aria-pressed','true')}
-playBtn.onclick=()=>{playing=!playing
-  playBtn.textContent=playing?'Pause':'Play';playBtn.setAttribute('aria-pressed',String(playing))}
-let index=[]
-function showResults(list){
-  resultsEl.innerHTML=''
-  for(const r of list.slice(0,60)){
-    const b=document.createElement('button')
-    b.innerHTML='<span>'+r.name+'</span><span class="id">'+r.id+'</span>'
-    b.onclick=()=>{resultsEl.classList.remove('open');searchEl.value=r.name;location.hash='#/lumi/'+r.id}
-    resultsEl.appendChild(b)
-  }
-  resultsEl.classList.toggle('open',list.length>0)
-}
-searchEl.addEventListener('input',()=>{
-  const q=searchEl.value.trim().toLowerCase()
-  if(!q){showResults(index);return}
-  showResults(index.filter(r=>r.name.toLowerCase().includes(q)||String(r.id).includes(q)))
-})
-searchEl.addEventListener('focus',()=>showResults(index.filter(r=>
-  !searchEl.value||r.name.toLowerCase().includes(searchEl.value.toLowerCase()))))
-document.addEventListener('click',e=>{if(!e.target.closest('.picker'))resultsEl.classList.remove('open')})
-function route(){
-  const m=location.hash.match(/^#\/lumi\/(\d+)/)
-  const id=m?Number(m[1]):100101
-  const meta=index.find(r=>r.id===id)||index[0]
-  if(meta&&meta.id!==currentId){searchEl.value=meta.name;loadModel(meta.id,meta)}
-}
-addEventListener('hashchange',route)
-index=await (await fetch('index.json')).json()
-route()
-let last=performance.now()
-function tick(now){
-  requestAnimationFrame(tick)
-  const dt=Math.min((now-last)/1000,0.05);last=now
-  if(orbit.auto)orbit.theta+=dt*0.7
-  scUniforms.uTime.value+=dt
-  if(currentClip&&playing&&parts.length){
-    clipTime=(clipTime+dt)%Math.max(currentClip.duration,0.01)
-    for(const p of parts)p.pose(currentClip,clipTime)
-  }
-  applyCamera();renderer.render(scene,camera)
-}
-requestAnimationFrame(tick)
-window.__viewer={route,orbit,camera,rollStarcolor,applyManual,scUniforms,get scActive(){return scActive},get parts(){return parts},get currentId(){return currentId},get box(){return modelBox},get group(){return group}}
-</script>
-</body>
+
+    <section class="panel" id="starcolor" aria-label="Starcolor simulator" hidden>
+      <div class="sc-head">
+        <h2>Starcolor</h2>
+        <button id="sc-off" type="button">Turn off</button>
+      </div>
+      <p id="sc-note" hidden></p>
+      <div id="sc-loading" hidden>Loading Starcolor data…</div>
+      <div id="sc-controls">
+        <button id="sc-roll" type="button">Random (Prism Mirror)</button>
+        <div id="sc-result" aria-live="polite"></div>
+        <div id="sc-history" role="group" aria-label="Roll history this session"></div>
+        <button id="sc-expand" type="button" aria-expanded="false">Pick color &amp; pattern manually</button>
+        <div id="sc-manual">
+          <div class="sc-label">Manual color</div>
+          <div id="sc-swatches" role="group" aria-label="Pick a Starcolor color"></div>
+          <div class="sc-label">Manual pattern</div>
+          <div id="sc-patterns" role="group" aria-label="Pick a Starcolor pattern"></div>
+          <p id="sc-cost">The random pool matches the in-game Prism Mirror. In game: unlock 10 Prism Mirror, reroll 1. From Dec 18 to Jan 15 the Christmas pool applies instead (color 1019 at 1%).</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="panel" id="dock">
+      <div id="picker">
+        <div id="picker-row">
+          <input id="search" type="search" autocomplete="off" spellcheck="false"
+                 placeholder="Search 366 Lumi by name or ID…" aria-label="Search Lumi by name or ID" />
+          <span id="picker-count"></span>
+        </div>
+        <div id="results" role="listbox" aria-label="Lumi search results" hidden></div>
+      </div>
+      <div id="info">
+        <div id="info-main"></div>
+        <div id="clips" role="group" aria-label="Pick an animation"></div>
+        <div id="info-note">Original bundle animation — Idle plays automatically, pick another clip to try it.</div>
+        <div id="hint"><span class="hint-desktop">Drag to rotate · scroll to zoom · right-drag to pan</span><span class="hint-touch">Drag to rotate · pinch to zoom · two fingers to pan</span></div>
+      </div>
+      <div id="dock-toggles" role="group" aria-label="Display settings">
+        <button class="toggle" id="btn-star-m" aria-pressed="false">Starcolor</button>
+        <button class="toggle" id="btn-rotate-m" aria-pressed="true">Auto-rotate</button>
+        <button class="toggle" id="btn-wire-m" aria-pressed="false">Wireframe</button>
+      </div>
+    </div>
+
+    <div id="loading"><div><div class="spin"></div>Loading 3D model…</div></div>
+    <div id="error"></div>
+
+    <script src="assets/three.min.js"></script>
+    <script>
+      (function () {
+        'use strict';
+
+        var loadingEl = document.getElementById('loading');
+        var errorEl = document.getElementById('error');
+
+        function showError(msg) {
+          loadingEl.style.display = 'none';
+          errorEl.style.display = 'flex';
+          errorEl.textContent = 'Failed to load the viewer: ' + msg;
+        }
+        var started = false;
+        window.addEventListener('error', function (e) {
+          if (!started) showError(e.message || 'unknown error');
+        });
+
+        if (typeof THREE === 'undefined') { showError('three.js did not load.'); return; }
+
+        var models = [];          // index.json entries (all 366 Lumi)
+        var currentEntry = null;  // index entry of the displayed Lumi
+        var currentData = null;   // normalized normal model data
+        var currentXcData = null; // normalized Starcolor parts, when loaded
+        var loadToken = 0;        // guards against out-of-order model loads
+        var pendingSc = null;     // ?sc=<color>:<pattern> from the URL
+        var container = document.getElementById('scene');
+        var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        // --- Renderer / scene / camera ---
+        // Transparent canvas over the CSS card backdrop (mint -> blue ->
+        // lavender). No tone mapping: the game look is flat, rich color.
+        var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setClearColor(0x000000, 0);
+        if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) {
+          renderer.outputColorSpace = THREE.SRGBColorSpace;
+        }
+        renderer.toneMapping = THREE.NoToneMapping;
+        container.appendChild(renderer.domElement);
+
+        var scene = new THREE.Scene();
+
+        var camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.05, 100);
+
+        // --- Soft elliptical contact shadow (resized per model) ---
+        function makeContactShadowTexture() {
+          var c = document.createElement('canvas');
+          c.width = c.height = 256;
+          var ctx = c.getContext('2d');
+          var g = ctx.createRadialGradient(128, 128, 8, 128, 128, 126);
+          g.addColorStop(0, 'rgba(58,45,82,0.52)');
+          g.addColorStop(0.55, 'rgba(58,45,82,0.30)');
+          g.addColorStop(1, 'rgba(58,45,82,0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, 256, 256);
+          var tex = new THREE.CanvasTexture(c);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          return tex;
+        }
+        var contactShadow = new THREE.Mesh(
+          new THREE.PlaneGeometry(1, 1),
+          new THREE.MeshBasicMaterial({
+            map: makeContactShadowTexture(),
+            transparent: true,
+            depthWrite: false,
+            opacity: 0.62
+          })
+        );
+        contactShadow.rotation.x = -Math.PI / 2;
+        contactShadow.position.y = 0.002;
+        contactShadow.renderOrder = -1;
+        scene.add(contactShadow);
+
+        // --- Controls ---
+        var controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+        controls.autoRotate = !reduceMotion;
+        controls.autoRotateSpeed = 0.85;
+        controls.maxPolarAngle = Math.PI * 0.55;
+        controls.minDistance = 0.4;
+        controls.maxDistance = 30;
+
+        // --- Data decoding ---
+        function decode(b64, Type) {
+          if (typeof b64 !== 'string') return b64; // adapter pre-decoded it
+          var bin = atob(b64);
+          var bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          return new Type(bytes.buffer);
+        }
+        function stripPath(path) {
+          var i = path.indexOf('/');
+          return i >= 0 ? path.slice(i + 1) : path;
+        }
+
+        // --- Per-Lumi data files ---
+        // models/<id>.json.gz (+ models_xc/<id>.json.gz for the 327 Lumi
+        // with a Starcolor variant), fetched and gunzipped lazily so the
+        // page itself stays light; each file is cached for the session.
+        var modelCache = {};
+        var xcCache = {};
+        function fetchModelData(id, dir) {
+          var key = dir + '/' + id;
+          if (!modelCache[key]) {
+            modelCache[key] = fetch(dir + '/' + id + '.json.gz')
+              .then(function (res) {
+                if (!res.ok) throw new Error('HTTP ' + res.status + ' loading ' + key);
+                if (typeof DecompressionStream === 'undefined') {
+                  throw new Error('this browser cannot decompress the model data');
+                }
+                var stream = res.body.pipeThrough(new DecompressionStream('gzip'));
+                return new Response(stream).json();
+              })
+              .catch(function (err) { delete modelCache[key]; throw err; });
+          }
+          return modelCache[key];
+        }
+
+        // 1x1 opaque white, for the few parts whose bundle ships no
+        // texture (8 collab Lumi). Must be opaque: the shader discards
+        // fragments with alpha < 0.35.
+        var WHITE_TEX = 'data:image/png;base64,' +
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==';
+
+        // Adapt a per-Lumi data file to the shape buildModel expects.
+        // The geometry, bones, clips and materials are the same data the
+        // Space viewer used; only the packaging differs: textures live in
+        // a shared texs[] table, bone paths have no prefab prefix, rigid
+        // parts ship 1-2 skin influences per vertex instead of 4, a few
+        // parts carry vec4 UVs (second pair zero) or no bones at all.
+        function normalizeParts(data) {
+          return (data.parts || []).map(function (part, pi) {
+            var nv = decode(part.pos, Float32Array).length / 3;
+            var out = {
+              name: part.name,
+              pos: part.pos,
+              nor: part.nor,
+              uv: part.uv,
+              col: part.col,
+              idx: part.idx,
+              xc: !!part.xc,
+              material: part.material || {},
+              bindposes: part.bindposes,
+              skinIndex: part.skinIndex,
+              skinWeight: part.skinWeight,
+              tex: (typeof part.tex === 'number' && data.texs && data.texs[part.tex])
+                ? data.texs[part.tex] : WHITE_TEX,
+              bones: (part.bones || []).map(function (b) {
+                return { path: 'Prefab/' + b.path, pos: b.pos, rot: b.rot, scale: b.scale };
+              })
+            };
+            var uv = decode(part.uv || '', Float32Array);
+            if (uv.length === nv * 4) {
+              var uv2 = new Float32Array(nv * 2);
+              for (var i = 0; i < nv; i++) {
+                uv2[i * 2] = uv[i * 4];
+                uv2[i * 2 + 1] = uv[i * 4 + 1];
+              }
+              out.uv = uv2;
+            }
+            var col = decode(part.col || '', Float32Array);
+            if (col.length !== nv * 3) out.col = new Float32Array(nv * 3).fill(1);
+            var si = part.skinIndex ? decode(part.skinIndex, Uint8Array) : new Uint8Array(0);
+            var sw = part.skinWeight ? decode(part.skinWeight, Float32Array) : new Float32Array(0);
+            if (si.length !== nv * 4) {
+              var per = nv ? Math.round(si.length / nv) : 0;
+              var si4 = new Uint8Array(nv * 4);
+              for (var v = 0; v < nv; v++) {
+                for (var k = 0; k < per && k < 4; k++) si4[v * 4 + k] = si[v * per + k];
+              }
+              out.skinIndex = si4;
+            }
+            if (sw.length !== nv * 4) {
+              var perW = nv ? Math.round(sw.length / nv) : 0;
+              var sw4 = new Float32Array(nv * 4);
+              for (var v2 = 0; v2 < nv; v2++) {
+                if (!perW) sw4[v2 * 4] = 1;
+                for (var k2 = 0; k2 < perW && k2 < 4; k2++) sw4[v2 * 4 + k2] = sw[v2 * perW + k2];
+              }
+              out.skinWeight = sw4;
+            }
+            if (!out.bones.length) {
+              // Boneless part (a weapon prop): pin it to a synthetic
+              // identity bone so it renders in bind pose like the rest.
+              out.bones = [{
+                path: 'Prefab/__static' + pi,
+                pos: [0, 0, 0], rot: [0, 0, 0, 1], scale: [1, 1, 1]
+              }];
+              out.bindposes = new Float32Array(
+                [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+              out.skinIndex = new Uint8Array(nv * 4);
+              var w = new Float32Array(nv * 4);
+              for (var v3 = 0; v3 < nv; v3++) w[v3 * 4] = 1;
+              out.skinWeight = w;
+            }
+            return out;
+          });
+        }
+
+        function normalizeModel(data, entry) {
+          return {
+            name: entry.name,
+            id: entry.id,
+            types: entry.types || [],
+            xc: !!entry.xc,
+            parts: normalizeParts(data),
+            clips: data.clips || []
+          };
+        }
+
+        var texLoader = new THREE.TextureLoader();
+        var current = null;       // built model state (see buildModel)
+        var currentClip = 0;
+        var playing = !reduceMotion;
+        var wireframe = false;
+
+        // --- Starcolor simulator state ---
+        // XC mesh variants + color/pattern data load lazily on first use so
+        // the default (normal) viewer load stays light. Entries whose index
+        // record has xc=false have no Starcolor part in the game data (39
+        // Lumi, mostly collabs plus Lupilfer); the simulator stays off for
+        // them instead of faking a variant.
+        var scOn = false;
+        var scColorId = '1002';
+        var scPattern = 'Mat_Char_XC00';
+        var scHeartId = '1001';
+        var scMode = 'manual';    // 'manual' | 'roll'
+        var scLastProb = null;    // color probability of the last roll
+        var scLastPool = null;    // pool group of the last roll (7 or 10)
+        var scRolls = 0;
+        var scHistory = [];       // color ids, oldest first
+        var scTime = 0;
+        var scUiBuilt = false;
+        var scriptCache = {};
+        var patternTexCache = {};
+
+        function disposeCurrent() {
+          if (!current) return;
+          if (current.mixer) {
+            current.mixer.stopAllAction();
+            current.mixer.uncacheRoot(current.rig);
+          }
+          var geos = new Set();
+          var texs = new Set();
+          current.outer.traverse(function (obj) {
+            if (obj.geometry) geos.add(obj.geometry);
+            if (obj.material) {
+              if (obj.material.map) texs.add(obj.material.map);
+              if (obj.material.uniforms && obj.material.uniforms.uMap) {
+                texs.add(obj.material.uniforms.uMap.value);
+              }
+              obj.material.dispose();
+            }
+          });
+          geos.forEach(function (g) { g.dispose(); });
+          texs.forEach(function (t) { if (t) t.dispose(); });
+          scene.remove(current.outer);
+          current = null;
+        }
+
+        // Game-card material: custom skinning shader with very soft
+        // wrap lighting. The in-game card render is almost flat -- front
+        // faces sit at texture color, sides fall off gently into a cool
+        // lavender shadow tint, with a faint warm rim. No hard toon bands.
+        function makeGameMaterial(part, tex) {
+          var m = part.material || {};
+          var base = m.baseColor || [1, 1, 1];
+          var rim = m.fresnelColor || [1, 1, 1];
+          return new THREE.ShaderMaterial({
+            uniforms: {
+              uMap: { value: tex },
+              uBaseColor: {
+                value: new THREE.Color().setRGB(base[0], base[1], base[2], THREE.SRGBColorSpace)
+              },
+              uRimColor: {
+                value: new THREE.Color().setRGB(rim[0], rim[1], rim[2], THREE.SRGBColorSpace)
+              },
+              uRimPower: { value: 2.6 + (m.fresnelPower || 1) }
+            },
+            vertexShader: [
+              '#include <common>',
+              '#include <skinning_pars_vertex>',
+              'varying vec2 vUv;',
+              'varying vec3 vWorldNormal;',
+              'varying vec3 vWorldPosition;',
+              'void main() {',
+              '  vUv = uv;',
+              '  vec3 objectNormal = normal;',
+              '  #include <skinbase_vertex>',
+              '  #include <skinnormal_vertex>',
+              '  #include <defaultnormal_vertex>',
+              '  vWorldNormal = normalize(vec3(',
+              '    dot(viewMatrix[0].xyz, transformedNormal),',
+              '    dot(viewMatrix[1].xyz, transformedNormal),',
+              '    dot(viewMatrix[2].xyz, transformedNormal)));',
+              '  vec3 transformed = position;',
+              '  #include <skinning_vertex>',
+              '  vec4 worldPos = modelMatrix * vec4(transformed, 1.0);',
+              '  vWorldPosition = worldPos.xyz;',
+              '  gl_Position = projectionMatrix * viewMatrix * worldPos;',
+              '}'
+            ].join('\n'),
+            fragmentShader: [
+              'uniform sampler2D uMap;',
+              'uniform vec3 uBaseColor;',
+              'uniform vec3 uRimColor;',
+              'uniform float uRimPower;',
+              'varying vec2 vUv;',
+              'varying vec3 vWorldNormal;',
+              'varying vec3 vWorldPosition;',
+              'void main() {',
+              '  vec4 texel = texture2D(uMap, vUv);',
+              '  if (texel.a < 0.35) discard;',
+              '  vec3 albedo = texel.rgb * uBaseColor;',
+              // Gentle saturation + contrast so colors read rich like the
+              // card render without clipping pale textures.
+              '  float luma = dot(albedo, vec3(0.299, 0.587, 0.114));',
+              '  albedo = mix(vec3(luma), albedo, 1.09);',
+              '  albedo = max((albedo - 0.18) * 1.04 + 0.18, vec3(0.0));',
+              '  vec3 N = normalize(vWorldNormal);',
+              '  if (!gl_FrontFacing) N = -N;',
+              '  vec3 V = normalize(cameraPosition - vWorldPosition);',
+              '  vec3 L = normalize(vec3(0.32, 0.72, 0.62));',
+              '  vec3 F = normalize(vec3(-0.55, 0.18, 0.55));',
+              '  float ndl = dot(N, L);',
+              // Half-Lambert wrap through a smooth ramp: soft falloff,
+              // no banding.
+              '  float wrap = pow(clamp(ndl * 0.5 + 0.5, 0.0, 1.0), 1.35);',
+              '  float key = smoothstep(0.06, 0.92, wrap);',
+              '  float fill = pow(clamp(dot(N, F) * 0.5 + 0.5, 0.0, 1.0), 2.2);',
+              // Hemisphere ambient echoing the card backdrop: mint from
+              // above, lavender from below; shadow side keeps ~0.82x with
+              // a cool tint, lit side stays warm at texture color.
+              '  vec3 hemi = mix(vec3(0.80, 0.79, 0.94), vec3(0.86, 0.98, 0.92),',
+              '                  N.y * 0.5 + 0.5);',
+              '  vec3 light = mix(hemi * 0.94, vec3(1.015, 1.0, 0.965), key);',
+              '  light += fill * vec3(0.035, 0.04, 0.055);',
+              '  vec3 color = albedo * light;',
+              // Soft warm rim + a whisper of specular highlight.
+              '  float fresnel = pow(1.0 - max(dot(N, V), 0.0), uRimPower);',
+              '  float rim = fresnel * smoothstep(-0.35, 0.75, ndl) * 0.085;',
+              '  color += uRimColor * rim * (1.0 - luma * 0.45);',
+              '  vec3 H = normalize(L + V);',
+              '  float spec = pow(max(dot(N, H), 0.0), 42.0) * 0.03 * smoothstep(0.0, 0.5, ndl);',
+              '  color += vec3(1.0, 0.97, 0.92) * spec;',
+              '  gl_FragColor = vec4(color, texel.a);',
+              '  #include <tonemapping_fragment>',
+              '  #include <colorspace_fragment>',
+              '}'
+            ].join('\n'),
+            side: THREE.DoubleSide,
+            wireframe: wireframe
+          });
+        }
+
+        // Inverted-hull outline that follows skinning: same geometry and
+        // skeleton, back faces pushed along the normal (modulated by the
+        // vertex-color R mask the game ships), flat outline color, texture
+        // alpha kept so cutout parts stay cut out.
+        function makeOutlineMaterial(part, tex, width, colorOverride) {
+          var m = part.material || {};
+          var oc = colorOverride || m.outlineColor || [0.31, 0.2, 0.2];
+          var mat = new THREE.MeshBasicMaterial({
+            map: tex,
+            side: THREE.BackSide,
+            alphaTest: 0.35
+          });
+          // Shared uniform object so Starcolor can recolor the outline live.
+          mat.userData.uOutlineColor = {
+            value: new THREE.Color().setRGB(oc[0], oc[1], oc[2], THREE.SRGBColorSpace)
+          };
+          mat.onBeforeCompile = function (shader) {
+            shader.uniforms.uOutlineWidth = { value: width };
+            shader.uniforms.uOutlineColor = mat.userData.uOutlineColor;
+            shader.vertexShader = shader.vertexShader
+              .replace('#include <common>',
+                '#include <common>\nuniform float uOutlineWidth;\nattribute vec3 color;')
+              .replace('#include <begin_vertex>',
+                '#include <begin_vertex>\n' +
+                'transformed += normal * uOutlineWidth * ( 0.25 + 0.75 * color.r );');
+            shader.fragmentShader = shader.fragmentShader
+              .replace('#include <common>',
+                '#include <common>\nuniform vec3 uOutlineColor;')
+              .replace('#include <map_fragment>',
+                '#include <map_fragment>\n' +
+                'diffuseColor.rgb = uOutlineColor;');
+          };
+          return mat;
+        }
+
+        // --- Starcolor (XC) part material ---
+        // Approximation of the game's Mat_Char_XCxx shader: vertical
+        // ColorA (bottom) -> ColorB (top) gradient over the model's height
+        // whose boundary flows (a slow traveling wave plus a large-scale
+        // drifting cloud-noise layer, so light/dark patches wander over
+        // the surface like in game), plus the animated pattern texture
+        // tinted with the heart colors, then the same soft lighting as
+        // normal parts.
+        //
+        // Pattern channels (calibrated against gameplay footage of
+        // Sagittron, Ennefox, Glaivedrake, Pincock - Variant and Headless
+        // Knight): G is the pattern's main shape -- heart (XC00),
+        // triangle (XC04), 5-point star outline (XC08), ... -- small,
+        // sparse and soft-tinted over the gradient (only a handful of
+        // shapes land on a tail or wing, as in game); R is a small
+        // 4-point sparkle twinkling on top. Both layers visibly flow
+        // across the surface within a couple of seconds, even with the
+        // model paused.
+        //
+        // The pattern is triplanar-mapped in bind-pose model space,
+        // normalized by the model's bounding box -- NOT by mesh UVs.
+        // UV tiling made the pattern far too dense and stretched it
+        // wherever a model's UV islands were non-uniform; in game the
+        // shapes are a uniform size across hair, tail and bow. The
+        // bundle's _HeartTiling 9 / _StarTiling 20 are in the game
+        // shader's own space, so the scales below are calibrated against
+        // the footage instead (_HeartDensity 0.8 and _flickerSpeed 2.2
+        // still apply). Bind-pose space keeps the pattern glued to the
+        // body while it animates and still while the camera orbits.
+        function patternTexture(name) {
+          if (!patternTexCache[name]) {
+            var tex = texLoader.load(window.STARCOLOR.patterns[name]);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+            patternTexCache[name] = tex;
+          }
+          return patternTexCache[name];
+        }
+
+        function srgbColor(rgb) {
+          return new THREE.Color().setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace);
+        }
+
+        function makeStarcolorMaterial(tex, box, yUp) {
+          var color = window.STARCOLOR.colors[scColorId];
+          var heart = window.STARCOLOR.heart[scHeartId];
+          var boxSize = new THREE.Vector3();
+          box.getSize(boxSize);
+          var maxDim = Math.max(boxSize.x, boxSize.y, boxSize.z, 0.001);
+          return new THREE.ShaderMaterial({
+            uniforms: {
+              uMap: { value: tex },
+              uPatternTex: { value: patternTexture(scPattern) },
+              uColorA: { value: srgbColor(color.a) },
+              uColorB: { value: srgbColor(color.b) },
+              uHeart0: { value: srgbColor(heart[0]) },
+              uHeart1: { value: srgbColor(heart[1]) },
+              uHeart2: { value: srgbColor(heart[2]) },
+              uHeart3: { value: srgbColor(heart[3]) },
+              uYMin: { value: box.min.y },
+              uYMax: { value: box.max.y },
+              uBoxMin: { value: box.min.clone() },
+              uInvSize: { value: 1 / maxDim },
+              uYUp: { value: yUp ? 1 : 0 },
+              uTime: { value: scTime }
+            },
+            vertexShader: [
+              '#include <common>',
+              '#include <skinning_pars_vertex>',
+              'uniform float uYUp;',
+              'varying vec2 vUv;',
+              'varying vec3 vWorldNormal;',
+              'varying vec3 vWorldPosition;',
+              'varying float vLocalZ;',
+              'varying vec3 vLocalPos;',
+              'varying vec3 vLocalNormal;',
+              'void main() {',
+              '  vUv = uv;',
+              // Bind-pose mesh Z is display-space height (RotX(-90) maps
+              // mesh (x,y,z) to display (x,z,-y)); Y-up meshes (Pincock)
+              // already carry height in Y. The gradient and the
+              // triplanar pattern stick to the body while it animates.
+              '  vLocalZ = mix(position.z, position.y, uYUp);',
+              '  vLocalPos = mix(vec3(position.x, position.z, -position.y),',
+              '                  position, uYUp);',
+              '  vLocalNormal = mix(vec3(normal.x, normal.z, -normal.y),',
+              '                     normal, uYUp);',
+              '  vec3 objectNormal = normal;',
+              '  #include <skinbase_vertex>',
+              '  #include <skinnormal_vertex>',
+              '  #include <defaultnormal_vertex>',
+              '  vWorldNormal = normalize(vec3(',
+              '    dot(viewMatrix[0].xyz, transformedNormal),',
+              '    dot(viewMatrix[1].xyz, transformedNormal),',
+              '    dot(viewMatrix[2].xyz, transformedNormal)));',
+              '  vec3 transformed = position;',
+              '  #include <skinning_vertex>',
+              '  vec4 worldPos = modelMatrix * vec4(transformed, 1.0);',
+              '  vWorldPosition = worldPos.xyz;',
+              '  gl_Position = projectionMatrix * viewMatrix * worldPos;',
+              '}'
+            ].join('\n'),
+            fragmentShader: [
+              'uniform sampler2D uMap;',
+              'uniform sampler2D uPatternTex;',
+              'uniform vec3 uColorA;',
+              'uniform vec3 uColorB;',
+              'uniform vec3 uHeart0;',
+              'uniform vec3 uHeart1;',
+              'uniform vec3 uHeart2;',
+              'uniform vec3 uHeart3;',
+              'uniform float uYMin;',
+              'uniform float uYMax;',
+              'uniform vec3 uBoxMin;',
+              'uniform float uInvSize;',
+              'uniform float uTime;',
+              'varying vec2 vUv;',
+              'varying vec3 vWorldNormal;',
+              'varying vec3 vWorldPosition;',
+              'varying float vLocalZ;',
+              'varying vec3 vLocalPos;',
+              'varying vec3 vLocalNormal;',
+              'vec3 heartGradient(float t) {',
+              '  vec3 c = mix(uHeart0, uHeart1, smoothstep(0.0, 0.38, t));',
+              '  c = mix(c, uHeart2, smoothstep(0.38, 0.72, t));',
+              '  c = mix(c, uHeart3, smoothstep(0.72, 1.0, t));',
+              '  return c;',
+              '}',
+              // Stable per-cell random value in [0,1) for star flicker
+              // phase / heart density. The cell id travels with the
+              // drifting pattern, so a given heart/star keeps its value.
+              'float scHash(vec2 cell) {',
+              '  return fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);',
+              '}',
+              // 3D value noise for the cloudy gradient flow: trilinearly
+              // interpolated lattice hashes, two octaves. Sampled in
+              // normalized model space at low frequency, so the light /
+              // dark patches are a large fraction of the model, and the
+              // sample point drifts slowly so the clouds wander.
+              'float scHash3(vec3 cell) {',
+              '  return fract(sin(dot(cell, vec3(127.1, 311.7, 74.7))) * 43758.5453);',
+              '}',
+              'float scNoise(vec3 p) {',
+              '  vec3 i = floor(p);',
+              '  vec3 f = fract(p);',
+              '  vec3 u = f * f * (3.0 - 2.0 * f);',
+              '  float a = mix(scHash3(i), scHash3(i + vec3(1.0, 0.0, 0.0)), u.x);',
+              '  float b = mix(scHash3(i + vec3(0.0, 1.0, 0.0)),',
+              '                scHash3(i + vec3(1.0, 1.0, 0.0)), u.x);',
+              '  float c = mix(scHash3(i + vec3(0.0, 0.0, 1.0)),',
+              '                scHash3(i + vec3(1.0, 0.0, 1.0)), u.x);',
+              '  float d = mix(scHash3(i + vec3(0.0, 1.0, 1.0)),',
+              '                scHash3(i + vec3(1.0, 1.0, 1.0)), u.x);',
+              '  return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);',
+              '}',
+              'float scCloud(vec3 p, float time) {',
+              '  vec3 drift = vec3(0.070, 0.048, 0.031) * time;',
+              '  float n = scNoise(p * 2.3 - drift) * 0.68',
+              '          + scNoise(p * 4.9 - drift * 1.7 + 13.1) * 0.32;',
+              '  return n;',
+              '}',
+              // Triplanar pattern sample in normalized model space
+              // (p spans ~0..1 across the bounding box's longest axis, so
+              // `scale` reads as pattern tiles per model size and the
+              // pattern is the same relative size on every Lumi). The
+              // three axis projections blend by bind-pose normal, so no
+              // surface stretches the sprite. `radius` truncates the
+              // sprite radially inside its cell (sparkles shrink to a
+              // small glint with empty space around them instead of a
+              // dense grid); radius <= 0 disables truncation so the
+              // G-channel shape keeps its full silhouette. Returns
+              // (starMask, shapeMask, hash, hash2); the hashes identify
+              // the cell for density gating / flicker phase and travel
+              // with the drifting pattern.
+              'vec4 scTriplanar(vec3 p, vec3 n, float scale, vec2 drift, float radius) {',
+              '  vec3 w = pow(abs(n), vec3(6.0));',
+              '  w /= max(w.x + w.y + w.z, 0.0001);',
+              '  vec2 uvX = p.zy * scale + drift;',
+              '  vec2 uvY = p.xz * scale + drift;',
+              '  vec2 uvZ = p.xy * scale + drift;',
+              '  float fX = radius <= 0.0 ? 1.0',
+              '    : smoothstep(radius, radius * 0.35, length(fract(uvX) - 0.5));',
+              '  float fY = radius <= 0.0 ? 1.0',
+              '    : smoothstep(radius, radius * 0.35, length(fract(uvY) - 0.5));',
+              '  float fZ = radius <= 0.0 ? 1.0',
+              '    : smoothstep(radius, radius * 0.35, length(fract(uvZ) - 0.5));',
+              '  vec2 mask = texture2D(uPatternTex, uvX).rg * fX * w.x',
+              '            + texture2D(uPatternTex, uvY).rg * fY * w.y',
+              '            + texture2D(uPatternTex, uvZ).rg * fZ * w.z;',
+              '  float h1 = scHash(floor(uvX) + vec2(11.3, 7.9)) * w.x',
+              '           + scHash(floor(uvY) + vec2(23.7, 5.1)) * w.y',
+              '           + scHash(floor(uvZ) + vec2(3.9, 17.3)) * w.z;',
+              '  float h2 = scHash(floor(uvX) + vec2(31.7, 13.1)) * w.x',
+              '           + scHash(floor(uvY) + vec2(7.3, 29.9)) * w.y',
+              '           + scHash(floor(uvZ) + vec2(19.1, 2.7)) * w.z;',
+              '  return vec4(mask, h1, h2);',
+              '}',
+              'void main() {',
+              '  vec4 texel = texture2D(uMap, vUv);',
+              '  if (texel.a < 0.35) discard;',
+              '  vec3 patP = (vLocalPos - uBoxMin) * uInvSize + vec3(0.37, 0.19, 0.53);',
+              '  vec3 patN = normalize(vLocalNormal);',
+              // The gradient itself flows two ways, as in game: a slow
+              // traveling wave along the height (phase bent by x/z so it
+              // ripples across the surface instead of pumping uniformly)
+              // shifts the ColorA<->ColorB boundary up and down, and a
+              // large-scale cloud-noise layer drifts over it so light and
+              // dark patches wander patchily (clearest on Ennefox's blue
+              // tails and Headless Knight's purple cape). The top stays
+              // ColorB-dominant and the bottom ColorA; the wave cycle
+              // takes ~3.7 seconds and the clouds drift ~4x faster than
+              // the first calibration, so the flow is plainly visible
+              // within 2-3 seconds, but their contrast is lower so dark
+              // colors (Headless Knight's purple) are not washed out.
+              '  float t = clamp((vLocalZ - uYMin) / max(uYMax - uYMin, 0.001), 0.0, 1.0);',
+              '  float flowPhase = t * 6.5 - uTime * 1.7',
+              '                  + sin(patP.x * 4.2 + patP.z * 3.1) * 0.65;',
+              '  float flow = sin(flowPhase) * 0.05',
+              '             + sin(flowPhase * 0.53 + 1.7) * 0.028;',
+              '  float cloud = scCloud(patP, uTime);',
+              '  float gt = smoothstep(0.0, 1.0,',
+              '    clamp(t + flow + (cloud - 0.5) * 0.27, 0.0, 1.0));',
+              '  vec3 albedo = mix(uColorA, uColorB, gt);',
+              // Traveling brightness on the same wave + clouds so the
+              // flow reads even where the two colors are close.
+              '  albedo *= 1.0 + 0.05 * sin(flowPhase - 0.9)',
+              '                 + (cloud - 0.5) * 0.07;',
+              '  vec3 heartCol = heartGradient(gt);',
+              // G channel -- the pattern's main shape (heart / triangle /
+              // star outline / ...): the sprite fills most of its tile,
+              // so ~15 tiles across the model's longest axis keeps each
+              // shape small (a few percent of the model, as in game),
+              // and the hash gate keeps only ~1 cell in 8, so just a
+              // handful of shapes land on a tail or wing instead of a
+              // dense covering. It flows up-diagonal fast enough to
+              // cross ~0.4 of a tile in ~2 seconds (negative offset
+              // moves the pattern toward +p), tinted softly toward the
+              // heart color rather than near-white: soft pink triangles
+              // on Ennefox's blue tails, faint star outlines on
+              // Pincock's purple wings.
+              '  vec4 shapeS = scTriplanar(patP, patN, 15.0, vec2(-0.12, -0.175) * uTime, 0.0);',
+              '  float shapeGate = smoothstep(0.15, 0.09, shapeS.w);',
+              '  vec3 shapeCol = mix(albedo, heartCol, 0.82);',
+              '  float shapeAlpha = smoothstep(0.15, 0.85, shapeS.g) * shapeGate * 0.52;',
+              '  albedo = mix(albedo, shapeCol, shapeAlpha);',
+              // R channel -- small 4-point sparkles on top: many tiny
+              // cells, each sparkle radially truncated so its points
+              // stay short, most cells gated off, and each remaining
+              // star twinkles briskly on its own hash phase. The pow()
+              // keeps stars dim most of the cycle and bright only near
+              // the peak, so they appear and fade like in game; color
+              // shifts from the white heart color toward the accent
+              // (yellow) at peak. They drift with the shapes' flow.
+              '  vec4 starS = scTriplanar(patP, patN, 38.0, vec2(-0.14, -0.20) * uTime, 0.30);',
+              '  float starGate = smoothstep(0.34, 0.25, starS.w);',
+              '  float phase = starS.z * 6.28318;',
+              '  float rate = 3.6 * (0.75 + 0.5 * fract(starS.z * 7.31));',
+              '  float flicker = 0.5 + 0.5 * sin(uTime * rate + phase);',
+              '  flicker = pow(flicker, 2.0);',
+              '  vec3 starCol = mix(uHeart2, uHeart3, flicker * 0.75);',
+              '  float starAlpha = smoothstep(0.02, 0.45, starS.r) * starGate * (0.03 + 0.97 * flicker);',
+              '  albedo += starCol * starAlpha * 0.62;',
+              // Dark colors get extra saturation and a slight deepen so
+              // deep purples (Headless Knight's cape) stay rich instead
+              // of washing toward lavender; pastels are untouched.
+              '  float luma = dot(albedo, vec3(0.299, 0.587, 0.114));',
+              '  float dark = 1.0 - smoothstep(0.08, 0.45, luma);',
+              '  albedo = mix(vec3(luma), albedo, 1.06 + dark * 0.24);',
+              '  albedo *= 1.0 - dark * 0.14;',
+              '  vec3 N = normalize(vWorldNormal);',
+              '  if (!gl_FrontFacing) N = -N;',
+              '  vec3 V = normalize(cameraPosition - vWorldPosition);',
+              '  vec3 L = normalize(vec3(0.32, 0.72, 0.62));',
+              '  vec3 F = normalize(vec3(-0.55, 0.18, 0.55));',
+              '  float ndl = dot(N, L);',
+              '  float wrap = pow(clamp(ndl * 0.5 + 0.5, 0.0, 1.0), 1.35);',
+              '  float key = smoothstep(0.06, 0.92, wrap);',
+              '  float fill = pow(clamp(dot(N, F) * 0.5 + 0.5, 0.0, 1.0), 2.2);',
+              '  vec3 hemi = mix(vec3(0.80, 0.79, 0.94), vec3(0.86, 0.98, 0.92),',
+              '                  N.y * 0.5 + 0.5);',
+              '  vec3 light = mix(hemi * 0.94, vec3(1.015, 1.0, 0.965), key);',
+              '  light += fill * vec3(0.035, 0.04, 0.055);',
+              // Neutralize the lavender hemisphere tint on dark colors
+              // so they keep their own hue in shadow.
+              '  light = mix(light, vec3(dot(light, vec3(0.3333))), dark * 0.45);',
+              '  vec3 color = albedo * light;',
+              '  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4);',
+              '  float rim = fresnel * smoothstep(-0.35, 0.75, ndl) * 0.10',
+              '            * (1.0 - dark * 0.4);',
+              '  color += uColorB * rim;',
+              '  vec3 H = normalize(L + V);',
+              '  float spec = pow(max(dot(N, H), 0.0), 42.0) * 0.03 * smoothstep(0.0, 0.5, ndl);',
+              '  color += vec3(1.0, 0.97, 0.92) * spec;',
+              '  gl_FragColor = vec4(color, texel.a);',
+              '  #include <tonemapping_fragment>',
+              '  #include <colorspace_fragment>',
+              '}'
+            ].join('\n'),
+            side: THREE.DoubleSide,
+            wireframe: wireframe
+          });
+        }
+
+        // Push the current Starcolor selection into the built model's XC
+        // materials + outlines (no rebuild needed on color/pattern change).
+        function applyStarcolorUniforms() {
+          if (!current || !current.xcMats.length || !window.STARCOLOR) return;
+          var color = window.STARCOLOR.colors[scColorId];
+          var heart = window.STARCOLOR.heart[scHeartId];
+          current.xcMats.forEach(function (mat) {
+            var u = mat.uniforms;
+            u.uColorA.value.copy(srgbColor(color.a));
+            u.uColorB.value.copy(srgbColor(color.b));
+            u.uHeart0.value.copy(srgbColor(heart[0]));
+            u.uHeart1.value.copy(srgbColor(heart[1]));
+            u.uHeart2.value.copy(srgbColor(heart[2]));
+            u.uHeart3.value.copy(srgbColor(heart[3]));
+            u.uPatternTex.value = patternTexture(scPattern);
+          });
+          current.xcOutlineMats.forEach(function (mat) {
+            mat.userData.uOutlineColor.value.copy(srgbColor(color.outline));
+          });
+        }
+
+        function buildModel(model, opts) {
+          opts = opts || {};
+          var parts = opts.parts || model.parts;
+          var starcolor = !!opts.starcolor;
+          var outer = new THREE.Group();
+          var orient = new THREE.Group();
+          var rig = new THREE.Group();
+          outer.add(orient);
+          orient.add(rig);
+
+          // Unified skeleton: union of every part's bones (parts may share
+          // bones or hang off bones owned by another part), plus any missing
+          // ancestors (Root, and e.g. the Knight's Bone_Head) synthesized
+          // from the Idle track's first key. Track paths are relative to the
+          // prefab root, bone paths carry the prefab name as first segment.
+          var boneByPath = new Map();
+          var restByPath = new Map();
+          parts.forEach(function (part) {
+            part.bones.forEach(function (b) {
+              var path = stripPath(b.path);
+              if (!boneByPath.has(path)) {
+                boneByPath.set(path, new THREE.Bone());
+                restByPath.set(path, { pos: b.pos, rot: b.rot, scale: b.scale });
+              }
+            });
+          });
+          var idle = model.clips[0];
+          Array.from(boneByPath.keys()).forEach(function (path) {
+            var segs = path.split('/');
+            for (var i = 1; i < segs.length; i++) {
+              var anc = segs.slice(0, i).join('/');
+              if (!boneByPath.has(anc)) {
+                boneByPath.set(anc, new THREE.Bone());
+                var t = idle && idle.tracks[anc];
+                restByPath.set(anc, {
+                  pos: t && t.pos ? t.pos[0].slice(1) : [0, 0, 0],
+                  rot: t && t.rot ? t.rot[0].slice(1) : [0, 0, 0, 1],
+                  scale: t && t.scale ? t.scale[0].slice(1) : [1, 1, 1]
+                });
+              }
+            }
+          });
+
+          var boneList = [];
+          boneByPath.forEach(function (bone, path) {
+            bone.name = 'b' + boneList.length;
+            bone.userData.path = path;
+            var rest = restByPath.get(path);
+            bone.position.set(rest.pos[0], rest.pos[1], rest.pos[2]);
+            bone.quaternion.set(rest.rot[0], rest.rot[1], rest.rot[2], rest.rot[3]);
+            bone.scale.set(rest.scale[0], rest.scale[1], rest.scale[2]);
+            boneList.push(bone);
+          });
+          boneList.forEach(function (bone) {
+            var path = bone.userData.path;
+            var cut = path.lastIndexOf('/');
+            var parent = cut >= 0 ? boneByPath.get(path.slice(0, cut)) : null;
+            if (parent) parent.add(bone); else rig.add(bone);
+          });
+          rig.updateMatrixWorld(true);
+
+          // Constant transform between mesh space and bone space, measured
+          // from part 0: C = boneWorld(rest) * bindpose (verified constant
+          // across bones). Display orientation D = RotX(-90) * C^-1 puts
+          // the bind pose exactly where the old static viewer had it
+          // (upright, face toward +Z) while animated poses follow the real
+          // bone motion.
+          var part0 = parts[0];
+          var bp0 = decode(part0.bindposes, Float32Array);
+          var bind0 = new THREE.Matrix4().set(
+            bp0[0], bp0[1], bp0[2], bp0[3],
+            bp0[4], bp0[5], bp0[6], bp0[7],
+            bp0[8], bp0[9], bp0[10], bp0[11],
+            bp0[12], bp0[13], bp0[14], bp0[15]);
+          var bone0 = boneByPath.get(stripPath(part0.bones[0].path));
+          var cMat = new THREE.Matrix4().multiplyMatrices(bone0.matrixWorld, bind0);
+          // Most meshes are Z-up (C maps mesh Z to bone-space Y), so
+          // display = RotX(-90) of the mesh. Pincock - Variant's mesh is
+          // already Y-up (C is identity) and its bundle has no clips, so
+          // the bind pose itself is displayed: RotX(-90) would tip it
+          // over (feet up, tail down). Clip-less Y-up models therefore
+          // display unrotated. Models with clips keep the proven path
+          // untouched (their animated rig space is Z-up regardless).
+          var yUp = !model.clips.length && Math.abs(cMat.elements[5]) > 0.5;
+          var dMat = (yUp ? new THREE.Matrix4()
+                          : new THREE.Matrix4().makeRotationX(-Math.PI / 2))
+            .multiply(cMat.clone().invert());
+          orient.matrixAutoUpdate = false;
+          orient.matrix.copy(dMat);
+          orient.matrixWorldNeedsUpdate = true;
+
+          // Bind-pose bounding box in display space (RotX(-90) of mesh
+          // vertices), used for framing and ground placement.
+          var box = new THREE.Box3();
+          var v = new THREE.Vector3();
+          var triangles = 0;
+          var mainMats = [];
+          var meshes = [];
+          var outlines = [];
+          var xcMats = [];
+          var xcOutlineMats = [];
+          // XC parts ship no material of their own; their outline takes the
+          // width of the model's normal parts.
+          var defaultOutlineWidth = 4;
+          parts.forEach(function (part) {
+            if (part.material && part.material.outlineWidth) {
+              defaultOutlineWidth = part.material.outlineWidth;
+            }
+          });
+
+          parts.forEach(function (part) {
+            var pos = decode(part.pos, Float32Array);
+            for (var i = 0; i < pos.length; i += 3) {
+              if (yUp) v.set(pos[i], pos[i + 1], pos[i + 2]);
+              else v.set(pos[i], pos[i + 2], -pos[i + 1]);
+              box.expandByPoint(v);
+            }
+          });
+          var size = new THREE.Vector3();
+          box.getSize(size);
+          var modelScale = Math.max(size.x, size.y, size.z, 0.001);
+
+          parts.forEach(function (part) {
+            var pos = decode(part.pos, Float32Array);
+            var nor = decode(part.nor, Float32Array);
+            var uv = decode(part.uv, Float32Array);
+            var col = decode(part.col, Float32Array);
+            var idx = decode(part.idx, Uint32Array);
+            var skinIndex = decode(part.skinIndex, Uint8Array);
+            var skinWeight = decode(part.skinWeight, Float32Array);
+            var bindposes = decode(part.bindposes, Float32Array);
+            triangles += idx.length / 3;
+
+            var geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+            geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+            geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+            geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
+            geo.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
+            geo.setIndex(new THREE.BufferAttribute(idx, 1));
+
+            var tex = texLoader.load(part.tex);
+            // Unity UVs have their origin at the texture's bottom-left;
+            // three.js flipY=true matches that. (false samples the wrong
+            // texture regions -- brown bands on Capy, all-gold Sagittron.)
+            tex.flipY = true;
+            if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+            var bones = part.bones.map(function (b) { return boneByPath.get(stripPath(b.path)); });
+            var inverses = part.bones.map(function (_, i) {
+              var o = i * 16;
+              return new THREE.Matrix4().set(
+                bindposes[o], bindposes[o + 1], bindposes[o + 2], bindposes[o + 3],
+                bindposes[o + 4], bindposes[o + 5], bindposes[o + 6], bindposes[o + 7],
+                bindposes[o + 8], bindposes[o + 9], bindposes[o + 10], bindposes[o + 11],
+                bindposes[o + 12], bindposes[o + 13], bindposes[o + 14], bindposes[o + 15]);
+            });
+            var skeleton = new THREE.Skeleton(bones, inverses);
+
+            var isXc = starcolor && part.xc;
+            var toonMat = isXc ? makeStarcolorMaterial(tex, box, yUp)
+                               : makeGameMaterial(part, tex);
+            mainMats.push(toonMat);
+            if (isXc) xcMats.push(toonMat);
+            var mesh = new THREE.SkinnedMesh(geo, toonMat);
+            mesh.name = part.name;
+            mesh.frustumCulled = false;
+            // Explicit identity bindMatrix: bind() without one would
+            // recompute bone inverses from rest pose and lose the
+            // bundle's bindposes. (bindMode 'attached' refreshes
+            // bindMatrixInverse from the world matrix every frame, so
+            // the orientation/offset still apply exactly once.)
+            mesh.bind(skeleton, new THREE.Matrix4());
+            meshes.push(mesh);
+            rig.add(mesh);
+
+            var ow = (part.material && part.material.outlineWidth) || defaultOutlineWidth;
+            var outlineMat = makeOutlineMaterial(
+              part, tex, ow * 0.00072 * modelScale,
+              isXc ? window.STARCOLOR.colors[scColorId].outline : null);
+            if (isXc) xcOutlineMats.push(outlineMat);
+            var outline = new THREE.SkinnedMesh(geo, outlineMat);
+            outline.frustumCulled = false;
+            outline.visible = !wireframe;
+            outline.bind(skeleton, new THREE.Matrix4());
+            outlines.push(outline);
+            rig.add(outline);
+          });
+
+          // Animation clips: one AnimationClip per bundle clip, tracks
+          // matched to unified bones by path.
+          var clips = model.clips.map(function (clip) {
+            var tracks = [];
+            boneList.forEach(function (bone) {
+              var t = clip.tracks[bone.userData.path];
+              if (!t) return;
+              if (t.pos && t.pos.length) {
+                tracks.push(new THREE.VectorKeyframeTrack(
+                  bone.name + '.position',
+                  t.pos.map(function (k) { return k[0]; }),
+                  t.pos.reduce(function (a, k) { return a.concat(k[1], k[2], k[3]); }, [])));
+              }
+              if (t.rot && t.rot.length) {
+                tracks.push(new THREE.QuaternionKeyframeTrack(
+                  bone.name + '.quaternion',
+                  t.rot.map(function (k) { return k[0]; }),
+                  t.rot.reduce(function (a, k) { return a.concat(k[1], k[2], k[3], k[4]); }, [])));
+              }
+              if (t.scale && t.scale.length) {
+                tracks.push(new THREE.VectorKeyframeTrack(
+                  bone.name + '.scale',
+                  t.scale.map(function (k) { return k[0]; }),
+                  t.scale.reduce(function (a, k) { return a.concat(k[1], k[2], k[3]); }, [])));
+              }
+            });
+            return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+          });
+
+          var mixer = new THREE.AnimationMixer(rig);
+          mixer.timeScale = playing ? 1 : 0;
+
+          return {
+            outer: outer,
+            rig: rig,
+            mixer: mixer,
+            bones: boneList,
+            restByPath: restByPath,
+            clips: clips,
+            mainMats: mainMats,
+            meshes: meshes,
+            outlines: outlines,
+            xcMats: xcMats,
+            xcOutlineMats: xcOutlineMats,
+            parts: parts,
+            triangles: triangles,
+            boneCount: boneList.length,
+            box: box
+          };
+        }
+
+        function resetPose(built) {
+          built.bones.forEach(function (bone) {
+            var rest = built.restByPath.get(bone.userData.path);
+            bone.position.set(rest.pos[0], rest.pos[1], rest.pos[2]);
+            bone.quaternion.set(rest.rot[0], rest.rot[1], rest.rot[2], rest.rot[3]);
+            bone.scale.set(rest.scale[0], rest.scale[1], rest.scale[2]);
+          });
+        }
+
+        var clipButtons = [];
+        var playPauseBtn = null;
+
+        function playClip(i) {
+          if (!current) return;
+          // Models without clips in their bundle (Pincock - Variant)
+          // stay in bind pose; there is nothing to play.
+          if (!current.clips.length) {
+            currentClip = 0;
+            resetPose(current);
+            return;
+          }
+          currentClip = i;
+          resetPose(current);
+          current.mixer.stopAllAction();
+          var action = current.mixer.clipAction(current.clips[i]);
+          action.reset();
+          action.setLoop(THREE.LoopRepeat, Infinity);
+          action.enabled = true;
+          action.play();
+          current.mixer.update(0);
+          clipButtons.forEach(function (b, j) {
+            b.classList.toggle('active', j === i);
+            b.setAttribute('aria-pressed', j === i ? 'true' : 'false');
+          });
+        }
+
+        var headerEl = document.getElementById('header');
+        var dockEl = document.getElementById('dock');
+
+        function scPanelHeight() {
+          var panel = document.getElementById('starcolor');
+          return (scOn && panel && !panel.hidden) ? panel.offsetHeight : 0;
+        }
+
+        function applyViewOffset() {
+          var bottomObs = dockEl.offsetHeight;
+          // Phones: the Starcolor sheet floats above the dock, so lift the
+          // model into the gap between header and sheet.
+          if (window.innerWidth <= 640 && scPanelHeight() > 0) {
+            bottomObs += Math.min(scPanelHeight() + 26, 320);
+          }
+          var shift = Math.max(0, (bottomObs - headerEl.offsetHeight) / 2);
+          camera.setViewOffset(window.innerWidth, window.innerHeight, 0, shift,
+                               window.innerWidth, window.innerHeight);
+          camera.updateProjectionMatrix();
+          layoutStarPanel();
+        }
+
+        // Keep the Starcolor panel clear of the dock: capped height on
+        // desktop, floating sheet above the dock on phones.
+        function layoutStarPanel() {
+          var panel = document.getElementById('starcolor');
+          if (!panel || panel.hidden) return;
+          if (window.innerWidth <= 640) {
+            panel.style.bottom = (dockEl.offsetHeight + 26) + 'px';
+            panel.style.maxHeight = '';
+          } else {
+            panel.style.bottom = '';
+            panel.style.maxHeight =
+              Math.max(220, window.innerHeight - dockEl.offsetHeight - 118) + 'px';
+          }
+        }
+
+        // Bounding box of the model as posed by the current clip (display
+        // space, before the outer offset). Framing from the bind pose
+        // alone misframes the many Lumi whose Idle pose is much taller,
+        // shorter or offset from bind (Boxmole's Idle is 1.8x its bind
+        // height), so the camera fits the posed box instead.
+        function computePosedBox(built) {
+          built.outer.updateMatrixWorld(true);
+          var box = new THREE.Box3();
+          var v = new THREE.Vector3();
+          var tv = new THREE.Vector3();
+          built.meshes.forEach(function (mesh) {
+            var geo = mesh.geometry;
+            var pos = geo.attributes.position;
+            var si = geo.attributes.skinIndex;
+            var sw = geo.attributes.skinWeight;
+            var boneMats = mesh.skeleton.bones.map(function (bone, i) {
+              return new THREE.Matrix4().multiplyMatrices(
+                bone.matrixWorld, mesh.skeleton.boneInverses[i]);
+            });
+            for (var i = 0; i < pos.count; i++) {
+              v.fromBufferAttribute(pos, i);
+              var x = 0, y = 0, z = 0, wsum = 0;
+              for (var k = 0; k < 4; k++) {
+                var w = sw.getComponent(i, k);
+                if (!w) continue;
+                tv.copy(v).applyMatrix4(boneMats[si.getComponent(i, k)]);
+                x += tv.x * w; y += tv.y * w; z += tv.z * w; wsum += w;
+              }
+              if (wsum > 0) box.expandByPoint(tv.set(x, y, z));
+            }
+          });
+          return box.isEmpty() ? built.box : box;
+        }
+
+        var posedBoxCache = {};
+
+        function frameModel(built, keepCamera, posedBox) {
+          var box = built.box;
+          var pbox = posedBox || box;
+          var size = new THREE.Vector3();
+          var center = new THREE.Vector3();
+          pbox.getSize(size);
+          pbox.getCenter(center);
+
+          // Center the posed model on X/Z; ground from the bind pose so
+          // feet stay planted (flying Lumi keep their hover).
+          built.outer.position.set(-center.x, -box.min.y, -center.z);
+
+          var height = Math.max(size.y, 0.001);
+          var footprint = Math.max(size.x, size.z);
+          // Soft contact shadow hugging the model's footprint.
+          contactShadow.scale.set(
+            Math.max(footprint * 1.18, height * 0.72),
+            Math.max(footprint * 0.52, height * 0.34), 1);
+          contactShadow.position.z = footprint * 0.04;
+
+          // Frame like the in-game card: model fills most of the free
+          // height between header and dock, front with a slight 3/4 turn,
+          // camera a touch above eye level. Width fit uses the projected
+          // extents (plus a depth allowance for the slight angle) instead
+          // of a bounding sphere, so wide models (Sagittron's bow) are
+          // not pushed far away.
+          var freeH = window.innerHeight - headerEl.offsetHeight - dockEl.offsetHeight - 42;
+          if (window.innerWidth <= 640) freeH -= Math.min(scPanelHeight() + 26, 320);
+          var freeFrac = Math.min(0.85, Math.max(0.38, freeH / window.innerHeight));
+          var vFov = THREE.MathUtils.degToRad(camera.fov);
+          var tanV = Math.tan(vFov / 2);
+          var tanH = tanV * camera.aspect;
+          var effH = size.y + size.z * 0.08;
+          var effW = Math.max(size.x, size.z * 0.95);
+          // Slight margin under the Space's 0.90: the posed box is the
+          // Idle t=0 pose, and the clip moves past it (Zhu Que's tail).
+          var fit = (window.innerWidth <= 640 && scPanelHeight() > 0) ? 0.78 : 0.86;
+          var distV = effH / (2 * tanV * freeFrac * fit);
+          var distH = effW / (2 * tanH * 0.88);
+          var dist = Math.max(distV, distH);
+
+          var targetY = center.y - box.min.y;
+          controls.target.set(0, targetY, 0);
+          if (keepCamera) {
+            // Starcolor toggle: same model, keep the user's angle/zoom.
+            applyViewOffset();
+            controls.update();
+            return;
+          }
+          var dir = new THREE.Vector3(0.16, 0.15, 1).normalize();
+          camera.position.copy(dir.multiplyScalar(dist));
+          camera.position.y += targetY;
+          camera.near = Math.max(dist / 100, 0.01);
+          camera.far = dist * 40 + 40;
+          applyViewOffset();
+          controls.minDistance = dist * 0.22;
+          controls.maxDistance = dist * 5;
+          controls.update();
+        }
+
+        // --- Info panel + clip picker ---
+        var infoMain = document.getElementById('info-main');
+        var clipsEl = document.getElementById('clips');
+        function fmt(n) { return n.toLocaleString('en-US'); }
+
+        function showInfo(model, built) {
+          infoMain.innerHTML =
+            '<strong></strong><span class="sep">·</span>' +
+            '#' + model.id + '<span class="sep">·</span>' +
+            (model.types.length ? model.types.join('/') + '<span class="sep">·</span>' : '') +
+            fmt(built.triangles) + ' triangles<span class="sep">·</span>' +
+            new Set(built.parts.map(function (p) { return p.name.replace(/#\d+$/, ''); })).size +
+            (new Set(built.parts.map(function (p) { return p.name.replace(/#\d+$/, ''); })).size === 1
+              ? ' mesh' : ' meshes') + '<span class="sep">·</span>' +
+            built.boneCount + ' bones';
+          infoMain.querySelector('strong').textContent = model.name;
+          document.getElementById('info-note').textContent = model.clips.length
+            ? 'Original bundle animation — Idle plays automatically, pick another clip to try it.'
+            : 'This bundle carries no animation clips, so the Lumi is shown in a static pose.';
+
+          clipsEl.innerHTML = '';
+          var label = document.createElement('span');
+          label.className = 'clip-label';
+          label.textContent = model.clips.length
+            ? 'Animation:' : 'Animation: none in the bundle — static pose';
+          clipsEl.appendChild(label);
+
+          playPauseBtn = document.createElement('button');
+          playPauseBtn.className = 'clip playpause';
+          playPauseBtn.disabled = !model.clips.length;
+          playPauseBtn.textContent = playing ? 'Pause' : 'Play';
+          playPauseBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+          playPauseBtn.setAttribute('aria-label', 'Play or pause the animation');
+          playPauseBtn.addEventListener('click', function () {
+            playing = !playing;
+            if (current) current.mixer.timeScale = playing ? 1 : 0;
+            playPauseBtn.textContent = playing ? 'Pause' : 'Play';
+            playPauseBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+          });
+          clipsEl.appendChild(playPauseBtn);
+
+          clipButtons = model.clips.map(function (clip, i) {
+            var b = document.createElement('button');
+            b.className = 'clip';
+            b.textContent = clip.name;
+            b.title = clip.name + ' · ' + clip.duration.toFixed(2) + 's';
+            b.setAttribute('aria-pressed', 'false');
+            b.addEventListener('click', function () { playClip(i); });
+            clipsEl.appendChild(b);
+            return b;
+          });
+        }
+
+        // --- Model picker: search all 366 Lumi by name or ID ---
+        var searchEl = document.getElementById('search');
+        var resultsEl = document.getElementById('results');
+        var pickerCountEl = document.getElementById('picker-count');
+        var resultItems = [];
+        var activeResult = -1;
+
+        function closeResults() {
+          resultsEl.hidden = true;
+          activeResult = -1;
+        }
+
+        function renderResults() {
+          var q = searchEl.value.trim().toLowerCase();
+          // Field still showing the current Lumi: list everything.
+          if (currentEntry && q === currentEntry.name.toLowerCase()) q = '';
+          var matches = models.filter(function (entry) {
+            return !q || entry.name.toLowerCase().indexOf(q) >= 0 ||
+                   String(entry.id).indexOf(q) >= 0;
+          });
+          resultItems = matches.slice(0, 80);
+          activeResult = resultItems.length ? 0 : -1;
+          resultsEl.innerHTML = '';
+          resultItems.forEach(function (entry, i) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'result' + (i === activeResult ? ' active' : '');
+            b.setAttribute('role', 'option');
+            var nm = document.createElement('span');
+            nm.textContent = entry.name;
+            var meta = document.createElement('span');
+            meta.className = 'r-meta';
+            meta.textContent = '#' + entry.id +
+              (entry.types && entry.types.length ? ' · ' + entry.types.join('/') : '');
+            b.appendChild(nm);
+            b.appendChild(meta);
+            b.addEventListener('mousedown', function (ev) {
+              ev.preventDefault();
+              pickEntry(entry);
+            });
+            resultsEl.appendChild(b);
+          });
+          if (!matches.length) {
+            var empty = document.createElement('div');
+            empty.className = 'result-empty';
+            empty.textContent = 'No Lumi matches "' + searchEl.value.trim() + '".';
+            resultsEl.appendChild(empty);
+          } else if (matches.length > resultItems.length) {
+            var more = document.createElement('div');
+            more.className = 'result-empty';
+            more.textContent = '…and ' + (matches.length - resultItems.length) +
+              ' more — keep typing to narrow it down.';
+            resultsEl.appendChild(more);
+          }
+          resultsEl.hidden = false;
+        }
+
+        function pickEntry(entry) {
+          closeResults();
+          searchEl.value = entry.name;
+          selectEntry(entry);
+        }
+
+        searchEl.addEventListener('focus', renderResults);
+        searchEl.addEventListener('input', renderResults);
+        searchEl.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter') {
+            if (activeResult >= 0 && resultItems[activeResult]) {
+              pickEntry(resultItems[activeResult]);
+            }
+          } else if (ev.key === 'Escape') {
+            closeResults();
+          } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+            ev.preventDefault();
+            if (resultsEl.hidden) { renderResults(); return; }
+            var next = activeResult + (ev.key === 'ArrowDown' ? 1 : -1);
+            next = Math.max(0, Math.min(resultItems.length - 1, next));
+            activeResult = next;
+            Array.prototype.forEach.call(
+              resultsEl.querySelectorAll('.result'), function (el, i) {
+                el.classList.toggle('active', i === activeResult);
+                if (i === activeResult) el.scrollIntoView({ block: 'nearest' });
+              });
+          }
+        });
+        document.addEventListener('mousedown', function (ev) {
+          if (!document.getElementById('picker').contains(ev.target)) closeResults();
+        });
+
+        // Rebuild the current model, honoring the Starcolor toggle. XC
+        // parts reuse the normal model's clips (identical skeleton).
+        function rebuild(keepCamera, keepClip) {
+          var model = currentData;
+          var xc = scOn && currentXcData;
+          disposeCurrent();
+          current = buildModel(model, xc
+            ? { parts: currentXcData.parts, starcolor: true }
+            : null);
+          scene.add(current.outer);
+          showInfo(model, current);
+          playClip(keepClip
+            ? Math.max(0, Math.min(currentClip, model.clips.length - 1)) : 0);
+          // Frame on the posed box (cached per Lumi+clip so toggling
+          // Starcolor mid-animation does not shift the model).
+          var cacheKey = model.id + ':' + currentClip;
+          if (!posedBoxCache[cacheKey]) {
+            posedBoxCache[cacheKey] = computePosedBox(current);
+          }
+          frameModel(current, keepCamera, posedBoxCache[cacheKey]);
+          applyStarcolorUniforms();
+          updateStarPanel();
+        }
+
+        // Load a Lumi (normal parts, plus Starcolor parts when the
+        // simulator is on) and display it. The previous model stays on
+        // screen until the new one is ready.
+        function selectEntry(entry) {
+          var token = ++loadToken;
+          if (started) {
+            document.getElementById('info-note').textContent =
+              'Loading ' + entry.name + '…';
+          }
+          var jobs = [fetchModelData(entry.id, 'models')];
+          jobs.push(scOn && entry.xc
+            ? ensureStarcolorData(entry)
+            : Promise.resolve(null));
+          return Promise.all(jobs).then(function (res) {
+            if (token !== loadToken) return;
+            currentEntry = entry;
+            currentData = normalizeModel(res[0], entry);
+            currentXcData = res[1];
+            currentClip = 0;
+            searchEl.value = entry.name;
+            var hash = '#/lumi/' + entry.id;
+            if (location.hash !== hash) history.replaceState(null, '', hash);
+            applyPendingSc();
+            rebuild(false, false);
+            if (scOn) { buildStarUi(); renderScState(); }
+            started = true;
+            loadingEl.style.display = 'none';
+          }).catch(function (err) {
+            if (token !== loadToken) return;
+            if (!started) { showError(err.message || 'could not load the model'); return; }
+            document.getElementById('info-note').textContent =
+              'Failed to load ' + entry.name + ' — pick another Lumi or reload the page.';
+          });
+        }
+
+        // --- Starcolor simulator UI ---
+        var scPanel = document.getElementById('starcolor');
+        var scNote = document.getElementById('sc-note');
+        var scLoading = document.getElementById('sc-loading');
+        var scControls = document.getElementById('sc-controls');
+        var scResult = document.getElementById('sc-result');
+        var scHistoryEl = document.getElementById('sc-history');
+        var scSwatchBtns = {};
+        var scPatternBtns = {};
+
+        function loadScript(src) {
+          if (!scriptCache[src]) {
+            scriptCache[src] = new Promise(function (resolve, reject) {
+              var s = document.createElement('script');
+              s.src = src;
+              s.onload = resolve;
+              s.onerror = function () {
+                delete scriptCache[src];
+                reject(new Error(src));
+              };
+              document.head.appendChild(s);
+            });
+          }
+          return scriptCache[src];
+        }
+
+        // Loads the color/pattern data plus this Lumi's XC parts (when it
+        // has any); resolves to the normalized XC parts or null.
+        function ensureStarcolorData(entry) {
+          var jobs = [loadScript('assets/starcolor-data.js')];
+          if (entry && entry.xc) {
+            if (!xcCache[entry.id]) {
+              xcCache[entry.id] = fetchModelData(entry.id, 'models_xc')
+                .then(function (data) { return { parts: normalizeParts(data) }; })
+                .catch(function (err) { delete xcCache[entry.id]; throw err; });
+            }
+            jobs.push(xcCache[entry.id]);
+          }
+          return Promise.all(jobs).then(function (res) { return res[1] || null; });
+        }
+
+        // Apply a ?sc=<colorId>:<pattern> URL selection once the
+        // Starcolor data is in (validated against the real tables).
+        function applyPendingSc() {
+          if (!pendingSc || !window.STARCOLOR) return;
+          if (window.STARCOLOR.colors[pendingSc.color] &&
+              window.STARCOLOR.patterns[pendingSc.pattern]) {
+            scColorId = pendingSc.color;
+            scPattern = pendingSc.pattern;
+            scHeartId = heartForPattern(scPattern);
+            scMode = 'manual';
+            scLastProb = null;
+          }
+          pendingSc = null;
+        }
+
+        function setScLoading(on) {
+          scLoading.hidden = !on;
+          if (on) scNote.hidden = true;
+        }
+
+        function showScNote(msg) {
+          scNote.textContent = msg;
+          scNote.hidden = !msg;
+        }
+
+        var SC_TAG_LABELS = {
+          '': 'Normal',
+          'Rare': 'Rare',
+          'Season_S1': 'Season S1',
+          'Season_S2': 'Season S2',
+          'Season_S3': 'Season S3',
+          'Halloween': 'Halloween',
+          'Christmas': 'Christmas',
+          'unreleased': 'Unreleased'
+        };
+
+        function patternLabel(name) {
+          return name
+            .replace(/^Mat_Char_/, '')
+            .replace(/_XC01$/, '')
+            .replace(/^CH$/, 'Christmas');
+        }
+
+        function cssColor(rgb) {
+          function ch(v) { return Math.round(Math.min(1, Math.max(0, v)) * 255); }
+          return 'rgb(' + ch(rgb[0]) + ',' + ch(rgb[1]) + ',' + ch(rgb[2]) + ')';
+        }
+
+        function gradientCss(color) {
+          return 'linear-gradient(to top,' + cssColor(color.a) + ',' +
+                 cssColor(color.b) + ')';
+        }
+
+        function buildStarUi() {
+          if (scUiBuilt || !window.STARCOLOR) return;
+          scUiBuilt = true;
+          var sw = document.getElementById('sc-swatches');
+          Object.keys(window.STARCOLOR.colors).sort().forEach(function (id) {
+            var color = window.STARCOLOR.colors[id];
+            var tag = SC_TAG_LABELS[color.tag] || color.tag;
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'sc-swatch';
+            b.setAttribute('aria-pressed', 'false');
+            b.title = 'Color ' + id + ' · ' + tag;
+            var grad = document.createElement('span');
+            grad.className = 'grad';
+            grad.style.background = gradientCss(color);
+            var sid = document.createElement('span');
+            sid.className = 'sid';
+            sid.textContent = id;
+            var stag = document.createElement('span');
+            stag.className = 'stag';
+            stag.textContent = color.tag ? tag : '';
+            b.appendChild(grad);
+            b.appendChild(sid);
+            b.appendChild(stag);
+            b.addEventListener('click', function () { selectScColor(id); });
+            sw.appendChild(b);
+            scSwatchBtns[id] = b;
+          });
+          var pat = document.getElementById('sc-patterns');
+          var names = Object.keys(window.STARCOLOR.patterns).sort(function (x, y) {
+            return patternLabel(x).localeCompare(patternLabel(y), 'en', { numeric: true });
+          });
+          names.forEach(function (name) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'sc-pattern';
+            b.textContent = patternLabel(name);
+            b.title = name;
+            b.setAttribute('aria-pressed', 'false');
+            b.addEventListener('click', function () { selectScPattern(name); });
+            pat.appendChild(b);
+            scPatternBtns[name] = b;
+          });
+        }
+
+        function heartForPattern(name) {
+          var vfx = window.STARCOLOR.vfx;
+          for (var id in vfx) {
+            if (vfx[id].texture === name) return vfx[id].heart;
+          }
+          return '1001';
+        }
+
+        function selectScColor(id) {
+          scColorId = id;
+          scMode = 'manual';
+          scLastProb = null;
+          applyStarcolorUniforms();
+          renderScState();
+        }
+
+        function selectScPattern(name) {
+          scPattern = name;
+          scHeartId = heartForPattern(name);
+          scMode = 'manual';
+          scLastProb = null;
+          applyStarcolorUniforms();
+          renderScState();
+        }
+
+        function weightedPick(pool) {
+          var total = 0;
+          Object.keys(pool).forEach(function (k) { total += pool[k]; });
+          var r = Math.random() * total;
+          var keys = Object.keys(pool);
+          for (var i = 0; i < keys.length; i++) {
+            r -= pool[keys[i]];
+            if (r < 0) return { id: keys[i], prob: pool[keys[i]] / total };
+          }
+          var last = keys[keys.length - 1];
+          return { id: last, prob: pool[last] / total };
+        }
+
+        function rollStarcolor() {
+          if (!window.STARCOLOR) return;
+          // Group 7 = regular Prism Mirror pool; Dec 18 - Jan 15 the
+          // game swaps in group 10 (Christmas, color 1019 at 1%).
+          // Color and material rolls are independent, exactly like the game.
+          var now = new Date();
+          var md = (now.getMonth() + 1) * 100 + now.getDate();
+          scLastPool = (md >= 1218 || md <= 115) ? '10' : '7';
+          var group = window.STARCOLOR.groups[scLastPool];
+          var colorPick = weightedPick(group.color_pool);
+          var matPick = weightedPick(group.material_pool);
+          var vfx = window.STARCOLOR.vfx[matPick.id];
+          scColorId = colorPick.id;
+          scPattern = vfx.texture;
+          scHeartId = vfx.heart;
+          scMode = 'roll';
+          scLastProb = colorPick.prob;
+          scRolls += 1;
+          scHistory.push(scColorId);
+          if (scHistory.length > 14) scHistory.shift();
+          applyStarcolorUniforms();
+          renderScState();
+        }
+
+        function fmtPct(p) {
+          return (p * 100).toFixed(2) + '%';
+        }
+
+        function renderScState() {
+          if (!window.STARCOLOR) return;
+          Object.keys(scSwatchBtns).forEach(function (id) {
+            var on = id === scColorId;
+            scSwatchBtns[id].classList.toggle('active', on);
+            scSwatchBtns[id].setAttribute('aria-pressed', on ? 'true' : 'false');
+          });
+          Object.keys(scPatternBtns).forEach(function (name) {
+            var on = name === scPattern;
+            scPatternBtns[name].classList.toggle('active', on);
+            scPatternBtns[name].setAttribute('aria-pressed', on ? 'true' : 'false');
+          });
+          var color = window.STARCOLOR.colors[scColorId];
+          var tag = SC_TAG_LABELS[color.tag] || color.tag;
+          var main = (scMode === 'roll' ? 'Rolled: ' : 'Manual: ') +
+            'color ' + scColorId + ' · ' + tag +
+            ' · pattern ' + patternLabel(scPattern);
+          var sub = '';
+          if (scMode === 'roll' && scLastProb !== null) {
+            sub = 'Color chance ' + fmtPct(scLastProb) +
+              (scLastPool === '10' ? ' · Christmas pool' : '') +
+              ' · roll #' + scRolls + ' this session' +
+              ' · equals ' + (10 + (scRolls - 1)) + ' Prism Mirror';
+          } else if (scRolls > 0) {
+            sub = scRolls + (scRolls === 1 ? ' roll' : ' rolls') + ' this session';
+          }
+          scResult.innerHTML = '';
+          scResult.appendChild(document.createTextNode(main));
+          if (sub) {
+            var s = document.createElement('span');
+            s.className = 'sc-sub';
+            s.textContent = sub;
+            scResult.appendChild(s);
+          }
+          scHistoryEl.innerHTML = '';
+          scHistory.forEach(function (id) {
+            var c = window.STARCOLOR.colors[id];
+            var d = document.createElement('button');
+            d.type = 'button';
+            d.className = 'sc-dot';
+            d.style.background = gradientCss(c);
+            d.title = 'Color ' + id + ' · ' + (SC_TAG_LABELS[c.tag] || c.tag);
+            d.setAttribute('aria-label', d.title);
+            d.addEventListener('click', function () { selectScColor(id); });
+            scHistoryEl.appendChild(d);
+          });
+          // Panel height changes with result/history; keep the model
+          // lifted clear of it on phones.
+          applyViewOffset();
+        }
+
+        // Panel visibility of controls vs. the "no Starcolor part" note,
+        // based on the currently displayed model.
+        function updateStarPanel() {
+          if (!scOn || !currentEntry) return;
+          if (!currentEntry.xc) {
+            showScNote(currentEntry.name + ' has no Starcolor part in the game data, ' +
+              'so the simulator is off for this Lumi.');
+            scControls.hidden = true;
+          } else {
+            showScNote('');
+            scControls.hidden = false;
+          }
+          layoutStarPanel();
+        }
+
+        function scChrome(on) {
+          ['btn-star', 'btn-star-m'].forEach(function (id) {
+            document.getElementById(id)
+              .setAttribute('aria-pressed', on ? 'true' : 'false');
+          });
+          scPanel.hidden = !on;
+          document.body.classList.toggle('sc-open', on);
+        }
+
+        function setStarcolor(on) {
+          scOn = on;
+          scChrome(on);
+          // Desktop keeps the user's angle; phones reframe so the model
+          // fits between header and the Starcolor sheet.
+          var keepCam = window.innerWidth > 640;
+          if (!on) {
+            if (currentData) rebuild(keepCam, true);
+            return;
+          }
+          layoutStarPanel();
+          if (!currentEntry) return; // initial load picks it up
+          setScLoading(true);
+          ensureStarcolorData(currentEntry).then(function (xc) {
+            if (!scOn) return;
+            setScLoading(false);
+            if (xc) currentXcData = xc;
+            applyPendingSc();
+            buildStarUi();
+            rebuild(keepCam, true);
+            renderScState();
+          }, function () {
+            if (!scOn) return;
+            setScLoading(false);
+            scControls.hidden = true;
+            showScNote('Failed to load Starcolor data.');
+          });
+        }
+
+        document.getElementById('btn-star').addEventListener('click', function () {
+          setStarcolor(!scOn);
+        });
+        document.getElementById('btn-star-m').addEventListener('click', function () {
+          setStarcolor(!scOn);
+        });
+        document.getElementById('sc-off').addEventListener('click', function () {
+          setStarcolor(false);
+        });
+        document.getElementById('sc-roll').addEventListener('click', rollStarcolor);
+        var scExpandBtn = document.getElementById('sc-expand');
+        scExpandBtn.addEventListener('click', function () {
+          var expanded = scPanel.classList.toggle('sc-expanded');
+          scExpandBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+          scExpandBtn.textContent = expanded
+            ? 'Hide manual picks'
+            : 'Pick color & pattern manually';
+          applyViewOffset();
+        });
+
+        // --- Toggles (desktop panel + phone dock row stay in sync) ---
+        function bindToggle(ids, initial, onChange) {
+          var state = initial;
+          var btns = ids.map(function (id) { return document.getElementById(id); });
+          function render() {
+            btns.forEach(function (b) { b.setAttribute('aria-pressed', state ? 'true' : 'false'); });
+          }
+          btns.forEach(function (b) {
+            b.addEventListener('click', function () {
+              state = !state;
+              render();
+              onChange(state);
+            });
+          });
+          render();
+          return function () { return state; };
+        }
+
+        bindToggle(['btn-rotate', 'btn-rotate-m'], controls.autoRotate, function (on) {
+          controls.autoRotate = on;
+        });
+        bindToggle(['btn-wire', 'btn-wire-m'], false, function (on) {
+          wireframe = on;
+          if (current) {
+            current.mainMats.forEach(function (m) { m.wireframe = on; });
+            current.outlines.forEach(function (o) { o.visible = !on; });
+          }
+        });
+
+        // --- Resize / loop ---
+        window.addEventListener('resize', function () {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          applyViewOffset();
+        });
+
+        // --- Initial load: index, deep link #/lumi/<id>, ?sc= selection ---
+        function parseDeepLink() {
+          var hash = location.hash || '';
+          var idMatch = hash.match(/#\/lumi\/(\d+)/);
+          var scMatch = hash.match(/[?&]sc=([^&]+)/) ||
+                        (location.search || '').match(/[?&]sc=([^&]+)/);
+          var sc = null;
+          if (scMatch) {
+            var parts = decodeURIComponent(scMatch[1]).split(':');
+            if (parts.length === 2) {
+              var pat = parts[1];
+              if (/^XC\d+$/.test(pat)) pat = 'Mat_Char_' + pat;
+              else if (pat === 'CH') pat = 'Mat_Char_CH_XC01';
+              else if (pat.indexOf('Mat_Char_') !== 0) pat = 'Mat_Char_' + pat;
+              sc = { color: parts[0], pattern: pat };
+            }
+          }
+          return { id: idMatch ? parseInt(idMatch[1], 10) : null, sc: sc };
+        }
+
+        function entryById(id) {
+          for (var i = 0; i < models.length; i++) {
+            if (models[i].id === id) return models[i];
+          }
+          return null;
+        }
+
+        fetch('index.json')
+          .then(function (res) {
+            if (!res.ok) throw new Error('HTTP ' + res.status + ' loading index.json');
+            return res.json();
+          })
+          .then(function (entries) {
+            models = entries;
+            pickerCountEl.textContent = models.length + ' Lumi';
+            var link = parseDeepLink();
+            var entry = (link.id && entryById(link.id)) ||
+                        entryById(100101) || models[0]; // default: Capy
+            if (link.sc) {
+              pendingSc = link.sc;
+              scOn = true;
+              scChrome(true);
+            }
+            selectEntry(entry);
+          })
+          .catch(function (err) {
+            showError(err.message || 'could not load index.json');
+          });
+
+        window.addEventListener('hashchange', function () {
+          var link = parseDeepLink();
+          if (!link.id || (currentEntry && link.id === currentEntry.id)) return;
+          var entry = entryById(link.id);
+          if (!entry) return;
+          if (link.sc) {
+            pendingSc = link.sc;
+            if (!scOn) { scOn = true; scChrome(true); }
+          }
+          selectEntry(entry);
+        });
+
+        var lastT = performance.now();
+        renderer.setAnimationLoop(function () {
+          var now = performance.now();
+          var delta = Math.min((now - lastT) / 1000, 0.1);
+          lastT = now;
+          if (current) {
+            current.mixer.update(delta);
+            if (!reduceMotion && current.xcMats.length) {
+              scTime += delta;
+              current.xcMats.forEach(function (mat) {
+                mat.uniforms.uTime.value = scTime;
+              });
+            }
+          }
+          controls.update();
+          renderer.render(scene, camera);
+        });
+      })();
+    </script>
+  </body>
 </html>
