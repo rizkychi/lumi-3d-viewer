@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -29,7 +29,24 @@
   #caption{position:absolute;left:16px;bottom:14px;background:rgba(255,255,255,.75);padding:8px 14px;border-radius:12px;font-size:14px;z-index:5}
   #caption b{font-size:16px}
   #hint{position:absolute;right:16px;bottom:14px;font-size:12px;color:rgba(46,42,74,.65);z-index:5}
-  @media(max-width:640px){#hint{display:none}header h1{width:100%}}
+  #scpanel{position:absolute;right:14px;top:14px;width:248px;max-height:calc(100% - 28px);overflow:auto;
+    background:rgba(255,255,255,.82);backdrop-filter:blur(6px);border:1.5px solid rgba(90,80,140,.25);
+    border-radius:14px;padding:12px 14px;z-index:6;font-size:13px}
+  #scpanel h2{font-size:15px;margin:0 0 8px}
+  #scpanel .row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+  #scpanel button{padding:7px 10px;border-radius:9px;border:1.5px solid rgba(90,80,140,.35);background:#fff;font-size:13px;cursor:pointer}
+  #scpanel button.primary{background:#6c5ce7;color:#fff;border-color:#6c5ce7;font-weight:700}
+  #scpanel button:disabled{opacity:.45;cursor:default}
+  #scinfo{line-height:1.45;margin:6px 0}
+  #scnote{color:#7a7396;line-height:1.4}
+  .swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;margin:6px 0}
+  .swatches button{height:26px;padding:0;border-radius:7px;border:2px solid rgba(90,80,140,.25)}
+  .swatches button.sel{border-color:#2e2a4a;box-shadow:0 0 0 2px #fff inset}
+  #scpanel select{width:100%;padding:7px;border-radius:9px;border:1.5px solid rgba(90,80,140,.35);font-size:13px;background:#fff}
+  #schistory{margin:6px 0 0;padding-left:16px;color:#5a5480;line-height:1.5}
+  #scpanel label.chk{display:flex;gap:6px;align-items:center;margin:6px 0;cursor:pointer}
+  @media(max-width:640px){#hint{display:none}header h1{width:100%}
+    #scpanel{left:10px;right:10px;top:auto;bottom:52px;width:auto;max-height:44%}}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 </head>
@@ -37,22 +54,38 @@
 <header>
   <h1>Lumi 3D Viewer</h1>
   <div class="picker">
-    <input id="search" type="text" placeholder="Cari Lumi (nama atau ID)…" autocomplete="off">
+    <input id="search" type="text" placeholder="Search Lumi (name or ID)…" autocomplete="off">
     <div class="results" id="results"></div>
   </div>
   <div class="controls">
-    <select id="clip" title="Animasi" disabled></select>
-    <button class="ctl" id="play" aria-pressed="true" disabled>Jeda</button>
-    <button class="ctl" id="rotate" aria-pressed="false">Putar otomatis</button>
-    <button class="ctl" id="reset">Atur ulang kamera</button>
+    <select id="clip" title="Animation" disabled></select>
+    <button class="ctl" id="play" aria-pressed="true" disabled>Pause</button>
+    <button class="ctl" id="rotate" aria-pressed="false">Auto-rotate</button>
+    <button class="ctl" id="reset">Reset camera</button>
   </div>
 </header>
 <div id="stage">
   <div id="shadow"></div>
   <div id="status"></div>
   <div id="caption"></div>
-  <div id="hint">Seret untuk memutar · roda/pinch untuk zoom · klik kanan untuk geser</div>
+  <div id="hint">Drag to rotate · scroll/pinch to zoom · right-drag to pan</div>
+  <aside id="scpanel">
+    <h2>Starcolor</h2>
+    <div id="scnote"></div>
+    <div class="row">
+      <button id="scroll" class="primary">Random roll (Prism Mirror)</button>
+      <button id="scoff" disabled>Remove</button>
+    </div>
+    <label class="chk"><input type="checkbox" id="scxmas"> Christmas pool (Dec 18–Jan 15, color 1019 at 1%)</label>
+    <div id="scinfo">No Starcolor yet. Random rolls use the real Prism Mirror pool, or pick manually below.</div>
+    <div>Manual — color:</div>
+    <div class="swatches" id="scswatches"></div>
+    <div>Manual — pattern:</div>
+    <select id="scpattern"></select>
+    <ol id="schistory"></ol>
+  </aside>
 </div>
+<script src="starcolor_data.js"></script>
 <script type="module">
 import * as THREE from 'three'
 const stage=document.getElementById('stage')
@@ -125,8 +158,8 @@ function b64bytes(s){const bin=atob(s);const u=new Uint8Array(bin.length)
   for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u}
 function b64f(s){return new Float32Array(b64bytes(s).buffer)}
 function b64i(s){return new Uint32Array(b64bytes(s).buffer)}
-async function fetchModel(id){
-  const res=await fetch(`models/${id}.json.gz`)
+async function fetchModel(id,dir='models'){
+  const res=await fetch(`${dir}/${id}.json.gz`)
   if(!res.ok)throw new Error('HTTP '+res.status)
   const stream=res.body.pipeThrough(new DecompressionStream('gzip'))
   return await new Response(stream).json()
@@ -158,6 +191,8 @@ class Part{
     geo.setAttribute('position',new THREE.BufferAttribute(this.pos,3))
     geo.setAttribute('normal',new THREE.BufferAttribute(this.nor,3))
     geo.setAttribute('uv',new THREE.BufferAttribute(uv,2))
+    geo.setAttribute('aBind',new THREE.BufferAttribute(new Float32Array(this.bindPos),3))
+    geo.setAttribute('aBindN',new THREE.BufferAttribute(new Float32Array(this.bindNor),3))
     if(col.length===this.bindPos.length)geo.setAttribute('color',new THREE.BufferAttribute(col,3))
     geo.setIndex(new THREE.BufferAttribute(idx,1))
     this.geo=geo
@@ -250,7 +285,7 @@ function makeMaterial(part){
         vec3 N=normalize(vN);if(!gl_FrontFacing)N=-N;
         vec3 L=normalize(vec3(0.45,0.75,0.65));
         float wrap=clamp((dot(N,L)+0.65)/1.65,0.0,1.0);
-        float steps=mix(0.62,1.06,smoothstep(0.15,0.95,wrap));
+        float steps=mix(0.58,1.04,smoothstep(0.10,0.95,wrap));
         vec3 shadowTint=vec3(0.82,0.78,0.98);
         vec3 col=tex.rgb*baseColor*mix(shadowTint,vec3(1.0),wrap)*steps*1.12;
         vec3 V=normalize(cameraPosition-vWp);
@@ -265,7 +300,110 @@ function makeOutline(part,maxDim){
   if(ow<=0)return null
   const mat=new THREE.ShaderMaterial({
     uniforms:{c:{value:new THREE.Color(...(m.outlineColor||[0.2,0.15,0.15]))},
-      w:{value:maxDim*0.0035*Math.min(ow,4)/2.2}},
+      w:{value:maxDim*0.0026*Math.min(ow,4)/2.2}},
+    vertexShader:`uniform float w;void main(){vec3 p=position+normal*w;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}`,
+    fragmentShader:`uniform vec3 c;void main(){gl_FragColor=vec4(c,1.0);}`,
+    side:THREE.BackSide})
+  return new THREE.Mesh(part.geo,mat)
+}
+/* ===== Starcolor (kalibrasi terakhir: pola kecil renggang ~1/8 sel,
+   tint heart lembut, aliran pola+awan jelas terlihat, sparkle hidup) ===== */
+const SC=window.STARCOLOR||{colors:{},heart:{},patterns:{},vfx:{},groups:{},rules:[]}
+const PATTERN_NAMES={'Mat_Char_XC00':'XC00 · Heart','Mat_Char_XC01':'XC01 · Dots & slash',
+ 'Mat_Char_XC02':'XC02 · Square','Mat_Char_XC03':'XC03 · Ring','Mat_Char_XC04':'XC04 · Triangle',
+ 'Mat_Char_XC05':'XC05 · Star','Mat_Char_XC06':'XC06','Mat_Char_XC07':'XC07 · Burst',
+ 'Mat_Char_XC08':'XC08 · Star outline','Mat_Char_XC09':'XC09 · Spiral','Mat_Char_XC10':'XC10 · Blob',
+ 'Mat_Char_CH_XC01':'Christmas · Snowflake','Mat_Char_Halloween_XC01':'Halloween · Ghost',
+ 'Mat_Char_S1_XC01':'Season 1 · Splash','Mat_Char_S2_XC01':'Season 2 · Moon',
+ 'Mat_Char_S3_XC01':'Season 3 · Flower'}
+const scUniforms={
+  uTime:{value:0},
+  uColorA:{value:new THREE.Color(1,0.7,0.8)},
+  uColorB:{value:new THREE.Color(0.8,0.78,1)},
+  uHeart0:{value:new THREE.Color(1,1,1)},
+  uHeart1:{value:new THREE.Color(1,1,1)},
+  uPattern:{value:null},
+  uBindMin:{value:new THREE.Vector3(0,0,0)},
+  uBindSize:{value:new THREE.Vector3(1,1,1)},
+}
+const patternTexCache={}
+async function patternTexture(name){
+  if(patternTexCache[name])return patternTexCache[name]
+  const tex=await texLoader.loadAsync(SC.patterns[name])
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping
+  tex.colorSpace=THREE.NoColorSpace
+  patternTexCache[name]=tex
+  return tex
+}
+function makeStarcolorMaterial(){
+  return new THREE.ShaderMaterial({
+    uniforms:scUniforms,
+    vertexShader:`attribute vec3 aBind;attribute vec3 aBindN;
+      varying vec3 vBind;varying vec3 vBindN;varying vec3 vN;varying vec3 vWp;
+      void main(){vBind=aBind;vBindN=aBindN;
+      vec4 wp=modelMatrix*vec4(position,1.0);vWp=wp.xyz;
+      vN=normalize(mat3(modelMatrix)*normal);
+      gl_Position=projectionMatrix*viewMatrix*wp;}`,
+    fragmentShader:`uniform float uTime;uniform vec3 uColorA;uniform vec3 uColorB;
+      uniform vec3 uHeart0;uniform vec3 uHeart1;uniform sampler2D uPattern;
+      uniform vec3 uBindMin;uniform vec3 uBindSize;
+      varying vec3 vBind;varying vec3 vBindN;varying vec3 vN;varying vec3 vWp;
+      float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+      float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
+        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
+                   mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+      vec2 projUV(vec3 p,vec3 n){
+        vec3 an=abs(n);
+        if(an.x>=an.y&&an.x>=an.z)return p.zy;
+        if(an.y>=an.z)return p.xz;
+        return p.xy;
+      }
+      void main(){
+        vec3 p01=(vBind-uBindMin)/uBindSize;
+        vec3 bn=normalize(vBindN);
+        /* gradasi mengalir seperti awan: ColorB di atas -> ColorA di bawah */
+        vec2 cuv=projUV(p01,bn)*2.2;
+        float cloud=noise(cuv+vec2(uTime*0.045,uTime*0.028))*0.65
+                   +noise(cuv*2.3-vec2(uTime*0.06,uTime*0.02))*0.35;
+        float wave=sin(uTime*1.7+p01.y*5.0)*0.045;
+        float g=clamp(p01.y+(cloud-0.5)*0.27+wave,0.0,1.0);
+        vec3 col=mix(uColorA,uColorB,g);
+        /* pola bentuk (channel G): tile 15, hanya ~12% sel tampil, mengalir */
+        vec2 drift=vec2(uTime*0.055,uTime*0.038);
+        vec2 puv=projUV(p01,bn)*15.0+drift;
+        vec2 cell=floor(puv);
+        float keep=step(hash(cell+7.31),0.12);
+        vec4 pat=texture2D(uPattern,fract(puv));
+        vec3 heart=mix(uHeart0,uHeart1,g*0.35);
+        col=mix(col,heart,pat.g*keep*0.68);
+        /* sparkle bintang (channel R): tile 38, gate ketat, berkelip hidup */
+        vec2 suv=projUV(p01,bn)*38.0+vec2(uTime*0.09,-uTime*0.06);
+        vec2 scell=floor(suv);
+        float skeep=step(hash(scell+3.17),0.16);
+        vec4 sp=texture2D(uPattern,fract(suv));
+        float flick=0.55+0.45*sin(uTime*3.6+hash(scell)*6.2831);
+        col+=vec3(1.0)*sp.r*skeep*flick*0.30;
+        /* pencahayaan toon lembut + tint lavender, warna gelap dipekatkan */
+        vec3 N=normalize(vN);if(!gl_FrontFacing)N=-N;
+        vec3 L=normalize(vec3(0.45,0.75,0.65));
+        float wrap=clamp((dot(N,L)+0.65)/1.65,0.0,1.0);
+        float steps=mix(0.66,1.05,smoothstep(0.10,0.95,wrap));
+        float lum=dot(col,vec3(0.299,0.587,0.114));
+        col=mix(vec3(lum),col,1.0+0.35*(1.0-clamp(lum,0.0,1.0)));
+        col*=mix(vec3(0.88,0.85,1.0),vec3(1.0),wrap)*steps;
+        vec3 V=normalize(cameraPosition-vWp);
+        float rim=pow(1.0-max(dot(N,V),0.0),3.0);
+        col+=vec3(1.0)*rim*0.08;
+        gl_FragColor=vec4(col,1.0);
+      }`,
+    side:THREE.DoubleSide})
+}
+function makeScOutline(part,maxDim,outline){
+  const m=part.data.material||{},ow=m.outlineWidth||2.2
+  const mat=new THREE.ShaderMaterial({
+    uniforms:{c:{value:new THREE.Color(...outline)},
+      w:{value:maxDim*0.0026*Math.min(Math.max(ow,1),4)/2.2}},
     vertexShader:`uniform float w;void main(){vec3 p=position+normal*w;
       gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}`,
     fragmentShader:`uniform vec3 c;void main(){gl_FragColor=vec4(c,1.0);}`,
@@ -298,8 +436,148 @@ function frameModel(){
   orbit.dist=hi
   group.position.set(center.x,-center.y,center.z) // group rotY=PI flips x/z
 }
+/* ===== Starcolor state + simulator ===== */
+let normalParts=null,xcParts=null,xcTexs=null,scActive=false,scSelection=null
+let rollCount=0,rollCost=0,scHistory=[],currentMeta=null
+const scNote=document.getElementById('scnote'),scInfo=document.getElementById('scinfo')
+const scRollBtn=document.getElementById('scroll'),scOffBtn=document.getElementById('scoff')
+const scXmas=document.getElementById('scxmas'),scHistEl=document.getElementById('schistory')
+const scPatternEl=document.getElementById('scpattern'),scSwEl=document.getElementById('scswatches')
+{
+  const now=new Date(),md=(now.getMonth()+1)*100+now.getDate()
+  scXmas.checked=(md>=1218||md<=115)
+  for(const name of Object.keys(SC.patterns).sort()){
+    const o=document.createElement('option');o.value=name
+    o.textContent=PATTERN_NAMES[name]||name;scPatternEl.appendChild(o)
+  }
+  scPatternEl.value='Mat_Char_XC00'
+  for(const [id,c] of Object.entries(SC.colors)){
+    const b=document.createElement('button')
+    const css=v=>'rgb('+v.map(x=>Math.round(Math.min(x,1)*255)).join(',')+')'
+    b.style.background=`linear-gradient(180deg,${css(c.b)},${css(c.a)})`
+    b.title=id+(c.tag?' · '+c.tag:'')+(id==='1021'?' · unreleased':'')
+    b.dataset.color=id
+    b.onclick=()=>applyManual(id,scPatternEl.value)
+    scSwEl.appendChild(b)
+  }
+}
+function tagLabel(tag){
+  return {'':'Normal','Rare':'Rare','Season_S1':'Season 1','Season_S2':'Season 2',
+    'Season_S3':'Season 3','Halloween':'Halloween','Christmas':'Christmas',
+    'unreleased':'Unreleased'}[tag]||tag
+}
+function buildMeshes(partList,maxDim){
+  for(const p of partList){
+    if(scActive&&p.data.xc){
+      group.add(new THREE.Mesh(p.geo,makeStarcolorMaterial()))
+      group.add(makeScOutline(p,maxDim,scSelection.outline))
+    }else{
+      group.add(new THREE.Mesh(p.geo,makeMaterial(p)))
+      const om=makeOutline(p,maxDim);if(om)group.add(om)
+    }
+  }
+}
+function swapParts(){
+  if(!group)return
+  while(group.children.length){
+    const o=group.children.pop()
+    if(o.material)o.material.dispose()
+  }
+  parts=(scActive&&xcParts)?xcParts:normalParts
+  const size=new THREE.Vector3();modelBox.getSize(size)
+  const maxDim=Math.max(size.x,size.y,size.z)||1
+  for(const p of parts)p.pose(currentClip,clipTime)
+  buildMeshes(parts,maxDim)
+}
+async function ensureXc(){
+  if(xcParts)return true
+  if(!currentMeta||!currentMeta.xc)return false
+  scNote.textContent='Loading Starcolor data…'
+  const data=await fetchModel(currentId,'models_xc')
+  xcTexs=[]
+  for(const t of data.texs||[]){
+    const tex=await texLoader.loadAsync(t)
+    tex.flipY=true;tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4
+    xcTexs.push(tex)
+  }
+  xcParts=data.parts.map(p=>new Part(p,xcTexs))
+  /* bind bbox untuk triplanar + gradasi */
+  const mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9]
+  for(const p of xcParts)for(let i=0;i<p.bindPos.length;i+=3)
+    for(let a=0;a<3;a++){const v=p.bindPos[i+a]
+      if(v<mn[a])mn[a]=v;if(v>mx[a])mx[a]=v}
+  scUniforms.uBindMin.value.set(mn[0],mn[1],mn[2])
+  scUniforms.uBindSize.value.set(Math.max(mx[0]-mn[0],1e-6),
+    Math.max(mx[1]-mn[1],1e-6),Math.max(mx[2]-mn[2],1e-6))
+  scNote.textContent=''
+  return true
+}
+async function setStarcolor(sel,infoHtml){
+  if(!(await ensureXc()))return false
+  scSelection=sel;scActive=true
+  const c=SC.colors[sel.colorId]
+  scUniforms.uColorA.value.set(...c.a)
+  scUniforms.uColorB.value.set(...c.b)
+  const heart=SC.heart[sel.heartId]||[[1,1,1],[1,1,1],[1,1,1],[1,1,1]]
+  scUniforms.uHeart0.value.set(...heart[0])
+  scUniforms.uHeart1.value.set(...heart[1])
+  scUniforms.uPattern.value=await patternTexture(sel.pattern)
+  sel.outline=c.outline
+  swapParts()
+  scInfo.innerHTML=infoHtml
+  scOffBtn.disabled=false
+  for(const b of scSwEl.children)b.classList.toggle('sel',b.dataset.color===sel.colorId)
+  scPatternEl.value=sel.pattern
+  return true
+}
+function weightedPick(pool){
+  let total=0;for(const w of Object.values(pool))total+=w
+  let r=Math.random()*total
+  for(const [k,w] of Object.entries(pool)){r-=w;if(r<0)return[k,w/total]}
+  const last=Object.keys(pool).pop();return[last,pool[last]/total]
+}
+async function rollStarcolor(){
+  const groupId=scXmas.checked?'10':'7'
+  const g=SC.groups[groupId]
+  const [colorId,cp]=weightedPick(g.color_pool)
+  const [vfxId,mp]=weightedPick(g.material_pool)
+  const vfx=SC.vfx[vfxId]
+  rollCount++;rollCost+=rollCount===1?10:1
+  const c=SC.colors[colorId]
+  const chance=(cp*mp*100)
+  const ok=await setStarcolor(
+    {colorId,pattern:vfx.texture,heartId:vfx.heart},
+    `<b>Color ${colorId}</b> (${tagLabel(c.tag)}) · <b>${PATTERN_NAMES[vfx.texture]||vfx.texture}</b>`+
+    `<br>Material ${vfxId} · combination chance ${chance.toFixed(3)}%`+
+    `<br>Pool ${scXmas.checked?'Christmas (group 10)':'Prism Mirror (group 7)'} · roll #${rollCount}`+
+    `<br>Total cost: ${rollCost} Prism Mirror (unlock 10, reroll 1)`)
+  if(ok){
+    scHistory.unshift(`#${rollCount} color ${colorId} · ${PATTERN_NAMES[vfx.texture]||vfx.texture} · ${chance.toFixed(3)}%`)
+    scHistEl.innerHTML=scHistory.slice(0,8).map(h=>'<li>'+h+'</li>').join('')
+  }
+}
+async function applyManual(colorId,pattern){
+  let heartId='1001'
+  for(const v of Object.values(SC.vfx))if(v.texture===pattern){heartId=v.heart;break}
+  if(scSelection&&scSelection.pattern===pattern)heartId=scSelection.heartId
+  const c=SC.colors[colorId]
+  await setStarcolor({colorId,pattern,heartId},
+    `<b>Color ${colorId}</b> (${tagLabel(c.tag)}) · <b>${PATTERN_NAMES[pattern]||pattern}</b> · manual pick`)
+}
+scRollBtn.onclick=()=>rollStarcolor().catch(e=>{scNote.textContent='Failed: '+e.message})
+scOffBtn.onclick=()=>{scActive=false;scSelection=null;swapParts()
+  scInfo.textContent='Starcolor removed.';scOffBtn.disabled=true
+  for(const b of scSwEl.children)b.classList.remove('sel')}
+scPatternEl.onchange=()=>{if(scSelection)applyManual(scSelection.colorId,scPatternEl.value)}
+function refreshScPanel(){
+  const has=!!(currentMeta&&currentMeta.xc)
+  scRollBtn.disabled=!has;scPatternEl.disabled=!has;scXmas.disabled=!has
+  for(const b of scSwEl.children)b.disabled=!has
+  scNote.textContent=has?'':'This Lumi has no Starcolor (XC) mesh in the game data, so the simulator is disabled for it.'
+  if(has&&!scActive)scInfo.textContent='No Starcolor yet. Random rolls use the real Prism Mirror pool, or pick manually below.'
+}
 async function loadModel(id,meta){
-  statusEl.textContent='Memuat '+meta.name+'…';statusEl.style.display='block'
+  statusEl.textContent='Loading '+meta.name+'…';statusEl.style.display='block'
   try{
     const data=await fetchModel(id)
     const texs=[]
@@ -311,7 +589,11 @@ async function loadModel(id,meta){
     if(group){scene.remove(group)
       group.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()})}
     group=new THREE.Group();scene.add(group)
-    parts=data.parts.map(p=>new Part(p,texs))
+    normalParts=data.parts.map(p=>new Part(p,texs))
+    parts=normalParts;xcParts=null;xcTexs=null
+    scActive=false;scSelection=null;rollCount=0;rollCost=0;scHistory=[]
+    scHistEl.innerHTML='';scOffBtn.disabled=true
+    currentMeta=meta
     clips=data.clips||[]
     currentClip=clips.find(c=>c.name==='Idle')||clips[0]||null
     clipTime=0;playing=true
@@ -324,35 +606,41 @@ async function loadModel(id,meta){
       new THREE.Vector3(pct(xs,0.996),pct(ys,0.996),pct(zs,0.996)))
     const size=new THREE.Vector3();modelBox.getSize(size)
     const maxDim=Math.max(size.x,size.y,size.z)||1
-    for(const p of parts){group.add(new THREE.Mesh(p.geo,makeMaterial(p)))
-      const om=makeOutline(p,maxDim);if(om)group.add(om)}
+    buildMeshes(parts,maxDim)
     group.rotation.y=Math.PI
     frameModel()
     clipEl.innerHTML=''
     if(clips.length){
       for(const c of clips){const opt=document.createElement('option')
-        opt.value=c.name;opt.textContent='Animasi: '+c.name;clipEl.appendChild(opt)}
+        opt.value=c.name;opt.textContent='Animation: '+c.name;clipEl.appendChild(opt)}
       clipEl.value=currentClip.name;clipEl.disabled=false
-      playBtn.disabled=false;playBtn.textContent='Jeda';playBtn.setAttribute('aria-pressed','true')
+      playBtn.disabled=false;playBtn.textContent='Pause';playBtn.setAttribute('aria-pressed','true')
     }else{
-      const opt=document.createElement('option');opt.textContent='Tanpa animasi (pose diam)'
-      clipEl.appendChild(opt);clipEl.disabled=true;playBtn.disabled=true;playBtn.textContent='Jeda'
+      const opt=document.createElement('option');opt.textContent='No animation (static pose)'
+      clipEl.appendChild(opt);clipEl.disabled=true;playBtn.disabled=true;playBtn.textContent='Pause'
     }
     currentId=id
     captionEl.innerHTML='<b>'+meta.name+'</b> · ID '+id+
       (meta.types&&meta.types.length?' · '+meta.types.join(' / '):'')
     document.title=meta.name+' — Lumi 3D Viewer'
     statusEl.style.display='none'
+    refreshScPanel()
     window.__ready=id
+    const scParam=new URLSearchParams(location.search).get('sc')
+    if(scParam&&meta.xc){
+      const [cid,pat]=scParam.split(':')
+      const pattern=Object.keys(SC.patterns).find(k=>k.endsWith('_'+pat)||k===pat)||'Mat_Char_XC00'
+      if(SC.colors[cid])await applyManual(cid,pattern)
+    }
   }catch(err){
-    statusEl.textContent='Gagal memuat model: '+err.message
+    statusEl.textContent='Failed to load model: '+err.message
     console.error(err)
   }
 }
 clipEl.onchange=()=>{currentClip=clips.find(c=>c.name===clipEl.value)||null
-  clipTime=0;playing=true;playBtn.textContent='Jeda';playBtn.setAttribute('aria-pressed','true')}
+  clipTime=0;playing=true;playBtn.textContent='Pause';playBtn.setAttribute('aria-pressed','true')}
 playBtn.onclick=()=>{playing=!playing
-  playBtn.textContent=playing?'Jeda':'Putar';playBtn.setAttribute('aria-pressed',String(playing))}
+  playBtn.textContent=playing?'Pause':'Play';playBtn.setAttribute('aria-pressed',String(playing))}
 let index=[]
 function showResults(list){
   resultsEl.innerHTML=''
@@ -386,6 +674,7 @@ function tick(now){
   requestAnimationFrame(tick)
   const dt=Math.min((now-last)/1000,0.05);last=now
   if(orbit.auto)orbit.theta+=dt*0.7
+  scUniforms.uTime.value+=dt
   if(currentClip&&playing&&parts.length){
     clipTime=(clipTime+dt)%Math.max(currentClip.duration,0.01)
     for(const p of parts)p.pose(currentClip,clipTime)
@@ -393,7 +682,7 @@ function tick(now){
   applyCamera();renderer.render(scene,camera)
 }
 requestAnimationFrame(tick)
-window.__viewer={route,orbit,camera,get currentId(){return currentId},get box(){return modelBox},get group(){return group}}
+window.__viewer={route,orbit,camera,rollStarcolor,applyManual,scUniforms,get scActive(){return scActive},get parts(){return parts},get currentId(){return currentId},get box(){return modelBox},get group(){return group}}
 </script>
 </body>
 </html>
