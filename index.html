@@ -597,36 +597,6 @@
 
         var camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.05, 100);
 
-        // --- Soft elliptical contact shadow (resized per model) ---
-        function makeContactShadowTexture() {
-          var c = document.createElement('canvas');
-          c.width = c.height = 256;
-          var ctx = c.getContext('2d');
-          var g = ctx.createRadialGradient(128, 128, 8, 128, 128, 126);
-          g.addColorStop(0, 'rgba(58,45,82,0.52)');
-          g.addColorStop(0.55, 'rgba(58,45,82,0.30)');
-          g.addColorStop(1, 'rgba(58,45,82,0)');
-          ctx.fillStyle = g;
-          ctx.fillRect(0, 0, 256, 256);
-          var tex = new THREE.CanvasTexture(c);
-          tex.colorSpace = THREE.SRGBColorSpace;
-          return tex;
-        }
-        var contactShadow = new THREE.Mesh(
-          new THREE.PlaneGeometry(1, 1),
-          new THREE.MeshBasicMaterial({
-            map: makeContactShadowTexture(),
-            transparent: true,
-            depthWrite: false,
-            depthTest: false,
-            opacity: 0.62
-          })
-        );
-        contactShadow.rotation.x = -Math.PI / 2;
-        contactShadow.position.y = 0.002;
-        contactShadow.renderOrder = -1;
-        contactShadow.visible = false;
-        scene.add(contactShadow);
 
         // --- Controls ---
         var controls = new THREE.OrbitControls(camera, renderer.domElement);
@@ -1635,11 +1605,6 @@
 
           var height = Math.max(size.y, 0.001);
           var footprint = Math.max(size.x, size.z);
-          // Soft contact shadow hugging the model's footprint.
-          contactShadow.scale.set(
-            Math.max(footprint * 1.18, height * 0.72),
-            Math.max(footprint * 0.52, height * 0.34), 1);
-          contactShadow.position.z = footprint * 0.04;
 
           // Frame like the in-game card: model fills most of the free
           // height between header and dock, front with a slight 3/4 turn,
