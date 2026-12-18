@@ -1259,14 +1259,87 @@
           var allParts = opts.parts || model.parts;
           // Alternate-expression face meshes (Peach/Goma families): the
           // game shows one at a time; rendering all five leaves duplicate
-          // floating faces. Eye01 is the default expression, except when
-          // its bones are scaled ~0 in the bind pose (Big Bad Goma), where
-          // Eye05 is the live one.
+          // floating faces. Which expression to keep is decided by the
+          // Idle clip, not the bind pose: a live Face0N bone sits at
+          // [0.01, 0.021] while parked faces sit at [-0.193, 0.291], a
+          // parked Eye01 is shifted to [-0.193, 0.291] too, burying it
+          // inside the head (Goma's blank face), and expressions switch
+          // by Face scale keys within Idle. Keep the expression Idle
+          // shows longest: Goma/Bluesaur Goma/Super Peach Eye02,
+          // Pinkasaur Peach Eye05 (on 1.1s of its 1.67s Idle vs Eye02's
+          // 0.57s), Big Bad Goma Eye05, Peach/Kiddie/Little Red Peach
+          // Eye01. Clip-less models (Capy Goma/Pan Pan/Buzzy) fall back
+          // to bind scale: Eye01 unless its bones are scaled ~0.
+          var idleClip = (model.clips || []).filter(function (c) {
+            return c.name === 'Idle';
+          })[0];
+          var liveEye = null;
+          var liveFacePos = null;
+          if (idleClip && idleClip.tracks) {
+            var bestOn = 0;
+            Object.keys(idleClip.tracks).forEach(function (path) {
+              var t = idleClip.tracks[path];
+              var pos = t.pos && t.pos.length ? t.pos[0] : null;
+              var m = path.match(/Bone_Face0([2-9])$/);
+              var on = 0;
+              if (m) {
+                if (t.scale && t.scale.length) {
+                  t.scale.forEach(function (k, i) {
+                    var end = i + 1 < t.scale.length
+                      ? t.scale[i + 1][0] : idleClip.duration;
+                    if (k[1] > 0.5) on += Math.max(0, end - k[0]);
+                  });
+                } else if (pos && Math.abs(pos[1] - 0.01) < 0.01 &&
+                           Math.abs(pos[2] - 0.021) < 0.01) {
+                  on = idleClip.duration;
+                }
+                if (on > bestOn) {
+                  bestOn = on;
+                  liveEye = '0' + m[1];
+                  liveFacePos = [0.01, 0.021, 0];
+                }
+              } else if (/Bone_Eye01$/.test(path) && pos &&
+                         Math.abs(pos[1] + 0.216) < 0.01 &&
+                         Math.abs(pos[2] - 0.309) < 0.01 &&
+                         idleClip.duration > bestOn) {
+                bestOn = idleClip.duration;
+                liveEye = '01';
+                liveFacePos = null;
+              }
+            });
+          }
           var eye01 = allParts.filter(function (p) { return /_Eye01_/.test(p.name || ''); })[0];
           var eye01Live = eye01 && eye01.bones.some(function (b) {
             return Math.abs(b.scale[0]) > 0.01;
           });
-          var keepEye = eye01Live ? /_Eye01_/ : /_Eye05_/;
+          if (!liveEye || !allParts.some(function (p) {
+            return new RegExp('_Eye' + liveEye + '_').test(p.name || '');
+          })) {
+            liveEye = eye01Live ? '01' : '05';
+            liveFacePos = null;
+          }
+          if (liveFacePos) {
+            // Clips park the kept Face bone at [-0.193, 0.291] whenever
+            // another expression is home (e.g. Pinkasaur's Face05 in
+            // every clip); at scale 1 that floats the face off the
+            // head, since the bindposes assume the live pos. Pin its
+            // pos keys to the live pos in every clip; scale keys still
+            // switch it off while another expression plays.
+            var liveFaceTrackRe = new RegExp('Bone_Face' + liveEye + '$');
+            (model.clips || []).forEach(function (clip) {
+              Object.keys(clip.tracks || {}).forEach(function (path) {
+                var t = clip.tracks[path];
+                if (liveFaceTrackRe.test(path) && t.pos) {
+                  t.pos.forEach(function (k) {
+                    k[1] = liveFacePos[0];
+                    k[2] = liveFacePos[1];
+                    k[3] = liveFacePos[2];
+                  });
+                }
+              });
+            });
+          }
+          var keepEye = new RegExp('_Eye' + liveEye + '_');
           var parts = allParts.filter(function (p) {
             if (!/_Eye\d+_/.test(p.name || '')) return true;
             return keepEye.test(p.name || '');
@@ -1310,6 +1383,23 @@
               }
             }
           });
+
+          // The kept expression's Face parent is baked parked in some
+          // bundles (rest scale 0.0001 at [-0.193, 0.291], e.g. Goma's
+          // Face02) and its Idle clip carries no scale track, so it
+          // would stay collapsed to a point. The bindposes assume the
+          // live transform (scale 1 at the Idle pos above); clip scale
+          // tracks, when present, still override this rest value while
+          // that clip plays.
+          if (liveFacePos) {
+            var liveFaceRe = new RegExp('Bone_Face' + liveEye + '$');
+            restByPath.forEach(function (rest, path) {
+              if (liveFaceRe.test(path)) {
+                rest.pos = liveFacePos;
+                rest.scale = [1, 1, 1];
+              }
+            });
+          }
 
           var boneList = [];
           boneByPath.forEach(function (bone, path) {
