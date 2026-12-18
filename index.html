@@ -99,23 +99,23 @@
         transform: translateX(-50%);
         bottom: calc(14px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
         width: min(980px, calc(100vw - 28px));
-        padding: 12px 14px 11px;
+        padding: 9px 12px 8px;
       }
-      #picker { position: relative; max-width: 600px; margin: 0 auto; }
+      #picker { position: relative; max-width: 920px; margin: 0 auto; }
       #picker-row { display: flex; align-items: center; gap: 10px; }
       #search {
         flex: 1;
         min-width: 0;
         appearance: none;
         font: inherit;
-        font-size: 15px;
-        font-weight: 600;
+        font-size: 14px;
+        font-weight: 400;
         color: #45304d;
         background: rgba(255, 255, 255, 0.65);
         border: 1px solid rgba(112, 88, 120, 0.32);
         border-radius: 999px;
         padding: 0 18px;
-        min-height: 42px;
+        min-height: 36px;
         outline: none;
         transition: border-color 0.15s ease, box-shadow 0.15s ease;
       }
@@ -216,7 +216,7 @@
         border-color: #b45f7d;
         color: #fff8ee;
       }
-      #clips .clip.playpause { height: 42px; font-size: 13px;
+      #clips .clip.playpause { height: 36px; font-size: 13px; font-weight: 400;
         background: rgba(255, 255, 255, 0.65);
         border-color: rgba(112, 88, 120, 0.35);
         min-width: 64px;
@@ -476,7 +476,7 @@
         }
         #sc-swatches { grid-template-columns: repeat(6, 1fr); }
         .sc-swatch .grad { height: 26px; }
-        #sc-roll { min-height: 42px; margin-top: 10px; }
+        #sc-roll { min-height: 36px; margin-top: 10px; }
         #sc-result { font-size: 13px; margin-top: 8px; }
         #sc-expand { min-height: 37px; margin-top: 9px; }
         /* While the simulator is open on phones, slim the header and dock
@@ -488,7 +488,10 @@
           #header-name { margin: 2px 0 0; }
       #header-name strong { color: #45304d; }
       #header-name .sep { margin: 0 6px; opacity: .6; }
-      .clip-select { font: inherit; font-size: 14px; font-weight: 700; height: 42px; padding: 0 12px; border-radius: 999px; border: 1.5px solid rgba(112,88,120,.35); background: rgba(255,255,255,.85); color: #45304d; cursor: pointer; }
+      .clip-select { font: inherit; font-size: 13.5px; font-weight: 400; height: 36px; padding: 0 12px; border-radius: 999px; border: 1.5px solid rgba(112,88,120,.35); background: rgba(255,255,255,.85); color: #45304d; cursor: pointer; }
+          .back-link { text-decoration: none; display: inline-flex; align-items: center; }
+      .desk-toggle { height: 36px; font-weight: 400; }
+      @media (max-width: 640px) { .desk-toggle { display: none; } #toggles { display: block; } }
     </style>
   </head>
   <body>
@@ -499,9 +502,8 @@
       <p id="header-name"></p>
     </header>
 
-    <div class="panel" id="toggles" role="group" aria-label="Display settings">
-      <button class="toggle" id="btn-star" aria-pressed="false">Starcolor</button>
-      <button class="toggle" id="btn-rotate" aria-pressed="true">Auto-rotate</button>
+    <div class="panel" id="toggles">
+      <a class="toggle back-link" href="https://rizkychi.github.io/lumidex/">← Back to LumiDex</a>
     </div>
 
     <section class="panel" id="starcolor" aria-label="Starcolor simulator" hidden>
@@ -533,6 +535,8 @@
                  placeholder="Search 366 Lumi by name or ID…" aria-label="Search Lumi by name or ID" />
           <span id="picker-count"></span>
           <div id="clips" role="group" aria-label="Pick an animation"></div>
+          <button class="toggle desk-toggle" id="btn-star" aria-pressed="false">Starcolor</button>
+          <button class="toggle desk-toggle" id="btn-rotate" aria-pressed="true">Auto-rotate</button>
         </div>
         <div id="results" role="listbox" aria-label="Lumi search results" hidden></div>
       </div>
@@ -615,6 +619,7 @@
             map: makeContactShadowTexture(),
             transparent: true,
             depthWrite: false,
+            depthTest: false,
             opacity: 0.62
           })
         );
